@@ -16,6 +16,7 @@ from job_matcher import JobMatcher
 from ats_evaluator import review_lead, build_market_report, build_filter_report, build_manual_review_report
 from ats_conditions import assess_job_conditions
 from profit_ranker import rank_leads, rank_lead, FREELANCE_SOURCES, ROLE_PRIORITY, _role_category, _work_mode
+from ranker_diagnostics import classify_rank_reason
 from proposal_writer import make_proposal
 from application_dispatcher import dispatch
 from application_approval import live_applications_approved
@@ -411,10 +412,25 @@ def build_rejection_reason_summary(eligibility, limit=6):
         "freelance project too complex/out of scope": "слишком сложный фриланс-проект",
         "salary outside configured range": "зарплата вне заданного диапазона",
     }
-    return [
-        (labels.get(reason, reason), count)
-        for reason, count in reasons.most_common(max(0, int(limit)))
-    ]
+    grouped = {"hard_constraint": Counter(), "profile_fit": Counter(), "needs_review": Counter()}
+    for reason, count in reasons.items():
+        group, _rule = classify_rank_reason(reason)
+        grouped[group][labels.get(reason, reason)] += count
+    group_labels = {
+        "hard_constraint": "Жёсткие ограничения",
+        "profile_fit": "Несоответствие профилю",
+        "needs_review": "Требует проверки",
+    }
+    remaining = max(0, int(limit))
+    result = []
+    for group in ("hard_constraint", "profile_fit", "needs_review"):
+        entries = grouped[group].most_common(remaining)
+        if entries:
+            result.append((group_labels[group], entries))
+            remaining -= len(entries)
+        if remaining <= 0:
+            break
+    return result
 
 def run(force_dry_run=False):
     from aggregator_origin import reset_origin_diagnostics, origin_diagnostics
@@ -1061,10 +1077,12 @@ def run(force_dry_run=False):
     )
     rejection_summary = build_rejection_reason_summary(eligibility)
     if rejection_summary:
-        summary_message += "\n\nПричины отказа (первые сработавшие фильтры):"
-        summary_message += "".join(
-            f"\n- {reason}: {count}" for reason, count in rejection_summary
-        )
+        summary_message += "\n\nПричины отказа (первые сработавшие правила):"
+        for group_label, entries in rejection_summary:
+            summary_message += f"\n{group_label}:"
+            summary_message += "".join(
+                f"\n- {reason}: {count}" for reason, count in entries
+            )
     else:
         summary_message += "\n\nПричины отказа: нет отклонённых вакансий по проверенным ролям."
 
