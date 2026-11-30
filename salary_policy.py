@@ -79,7 +79,7 @@ def salary_decision(lead):
             if currency == "$": currency = "USD"
             if currency == "€": currency = "EUR"
             low = high = amount
-            period = _period_from_text(combined)
+            period = _period_from_text(combined) or "month"
 
     if low is None and high is None: return "eligible" if placement else "manual_review"
     if currency not in ("RUR", "RUB"): return "manual_review"
