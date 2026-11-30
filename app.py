@@ -376,7 +376,7 @@ def run_scheduled():
     return jsonify(response), 202
 
 @app.get("/run/scheduled/status/<task_id>")
-def scheduled_run_status():
+def scheduled_run_status(task_id):
     """Return one task's durable state to the same verified GitHub workflow."""
     claims = _scheduler_claims(
         audience="https://job-freelance-hunter.onrender.com/run/scheduled/status"
