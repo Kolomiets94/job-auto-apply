@@ -46,15 +46,18 @@ def test_open_lower_bound_is_treated_as_unbounded():
     assert salary_decision(salary_lead(None, 70_000)) != "rejected"
 
 
-def test_internship_does_not_bypass_minimum_salary():
-    lead = salary_lead(
-        40_000,
-        None,
-        title="JavaScript/React разработчик (стажер)",
-    )
-    decision = rank_lead(lead)
-    assert decision["eligible"] is False
-    assert decision["rank_reason"] == "salary outside configured range"
+def test_internship_minimum_is_20k_inclusive():
+    below = salary_lead(19_999, None, title="JavaScript/React разработчик (стажер)")
+    at_floor = salary_lead(20_000, None, title="JavaScript/React разработчик (стажер)")
+    assert salary_decision(below) == "rejected"
+    assert salary_decision(at_floor) == "eligible"
+    assert rank_lead(below)["eligible"] is False
+    assert rank_lead(at_floor)["eligible"] is True
+
+
+def test_internship_salary_from_40k_is_allowed():
+    lead = salary_lead(40_000, None, title="JavaScript/React разработчик (стажер)")
+    assert salary_decision(lead) == "eligible"
 
 
 def test_salary_band_edges_are_inclusive():
