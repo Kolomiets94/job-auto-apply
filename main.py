@@ -62,16 +62,16 @@ def salary_ok(v):
     # Some sources expose compensation only in the vacancy description.
     if not salary:
         match = re.search(
-            r"(?:уровень зарплаты|зарплата|оклад|salary|compensation)\\s*[:—-]?\\s*"
-            r"(?:от|from)?\\s*([0-9][0-9\\s\\u00a0]*)"
-            r"(?:\\s*(?:до|[-–—]|to)\\s*([0-9][0-9\\s\\u00a0]*))?"
-            r"\\s*(₽|руб(?:\\.|лей|ля)?|RUB|RUR)",
+            r"(?:уровень зарплаты|зарплата|оклад|salary|compensation)\s*[:—-]?\s*"
+            r"(?:от|from)?\s*([0-9][0-9\s\u00a0]*)"
+            r"(?:\s*(?:до|[-–—]|to)\s*([0-9][0-9\s\u00a0]*))?"
+            r"\s*(₽|руб(?:\.|лей|ля)?|RUB|RUR)",
             description, re.I,
         )
         if match:
             currency = "RUB"
-            salary_from = int(re.sub(r"\\D", "", match.group(1)))
-            salary_to = int(re.sub(r"\\D", "", match.group(2))) if match.group(2) else None
+            salary_from = int(re.sub(r"\D", "", match.group(1)))
+            salary_to = int(re.sub(r"\D", "", match.group(2))) if match.group(2) else None
 
     if currency not in ("RUR", "RUB"):
         return True
