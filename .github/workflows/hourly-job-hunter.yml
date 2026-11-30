@@ -1,9 +1,9 @@
-name: Job hunter — reports at 08:17, 10:17, 12:17, 14:17, 16:17 Yekaterinburg
+name: Job hunter — hourly reports from 08:17 to 18:17 Yekaterinburg
 
 on:
   schedule:
     # Yekaterinburg is UTC+5. Run away from the top of the hour to reduce GitHub cron congestion.
-    - cron: "17 3,5,7,9,11 * * *"
+    - cron: "17 3-13 * * *"
   workflow_dispatch:
 
 permissions:

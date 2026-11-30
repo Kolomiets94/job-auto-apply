@@ -64,6 +64,20 @@ def _authorized():
     return bool(expected) and hmac.compare_digest(provided, "Bearer " + expected)
 
 
+def _scheduler_workflow_allowed(claims):
+    """Allow only the protected scheduled and manual draft-run workflows."""
+    allowed_workflows = {
+        "Kolomiets94/job-auto-apply/.github/workflows/hourly-job-hunter.yml@refs/heads/main",
+        "Kolomiets94/job-auto-apply/.github/workflows/run-hunter.yml@refs/heads/main",
+    }
+    return (
+        claims.get("repository") == "Kolomiets94/job-auto-apply"
+        and claims.get("ref") == "refs/heads/main"
+        and claims.get("workflow_ref") in allowed_workflows
+        and claims.get("event_name") in ("schedule", "workflow_dispatch")
+    )
+
+
 def _scheduler_claims(audience="https://job-freelance-hunter.onrender.com/run/scheduled"):
     """Return verified GitHub Actions OIDC claims for this repository/workflow."""
     provided = request.headers.get("Authorization", "")
@@ -84,14 +98,7 @@ def _scheduler_claims(audience="https://job-freelance-hunter.onrender.com/run/sc
             audience=audience,
             issuer="https://token.actions.githubusercontent.com",
         )
-        valid = (
-            claims.get("repository") == "Kolomiets94/job-auto-apply"
-            and claims.get("ref") == "refs/heads/main"
-            and claims.get("workflow_ref") ==
-                "Kolomiets94/job-auto-apply/.github/workflows/hourly-job-hunter.yml@refs/heads/main"
-            and claims.get("event_name") in ("schedule", "workflow_dispatch")
-        )
-        return claims if valid else None
+        return claims if _scheduler_workflow_allowed(claims) else None
     except Exception:
         app.logger.warning("Scheduled request rejected: invalid GitHub OIDC token")
         return None
