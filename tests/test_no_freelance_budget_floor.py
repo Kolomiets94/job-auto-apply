@@ -39,5 +39,5 @@ class NoBudgetFloorTests(unittest.TestCase):
 
     def test_job_salary_floor_remains(self):
         lead = {'source': 'hh', 'title': 'Junior React Developer', 'description': 'React',
-                'salary': {'from': 10000, 'currency': 'RUB'}}
+                'salary': {'from': 10000, 'to': 50000, 'currency': 'RUB'}}
         self.assertFalse(rank_lead(lead)['eligible'])
