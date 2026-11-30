@@ -1,29 +1,73 @@
-name: Run job hunter
+name: Run job hunter — manual draft report only
 on:
   workflow_dispatch:
-    inputs:
-      confirm_live:
-        description: "Type APPLY to authorize real applications; otherwise run in dry-run mode"
-        required: true
-        type: string
 permissions:
   contents: read
+  id-token: write
+concurrency:
+  group: job-hunter-manual-draft
+  cancel-in-progress: false
 jobs:
   run:
-    if: ${{ inputs.confirm_live == 'APPLY' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 25
     steps:
-      - name: Trigger protected Render worker
-        env:
-          HUNTER_RUN_TOKEN: ${{ secrets.HUNTER_RUN_TOKEN }}
-          CONFIRM_LIVE: ${{ inputs.confirm_live }}
+      - name: Enqueue draft run and wait for Telegram confirmation
+        shell: bash
         run: |
-          TOKEN="$(printf '%s' "$HUNTER_RUN_TOKEN" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
-          test -n "$TOKEN" || { echo "Missing GitHub Actions secret HUNTER_RUN_TOKEN"; exit 1; }
-          curl --fail-with-body --silent --show-error --max-time 3500 \
-            -X POST "https://job-freelance-hunter.onrender.com/run" \
-            -H "Authorization: Bearer $TOKEN" \
-            -H "X-Hunter-Live-Approval: $CONFIRM_LIVE" \
-            -H "Content-Type: application/json" \
-            -d '{}'
+          get_oidc_token() {
+            local audience="$1"
+            local encoded
+            encoded=$(python -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$audience")
+            local response
+            response=$(curl --fail --silent --show-error \
+              -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+              "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${encoded}")
+            printf '%s' "$response" | python -c 'import json,sys; print(json.load(sys.stdin)["value"])'
+          }
+
+          TRIGGER_TOKEN=$(get_oidc_token "https://job-freelance-hunter.onrender.com/run/scheduled")
+          STATUS_TOKEN=$(get_oidc_token "https://job-freelance-hunter.onrender.com/run/scheduled/status")
+          test -n "$TRIGGER_TOKEN" && test -n "$STATUS_TOKEN"
+          echo "::add-mask::$TRIGGER_TOKEN"
+          echo "::add-mask::$STATUS_TOKEN"
+
+          RESPONSE=$(curl --fail-with-body --silent --show-error \
+            --retry 3 --retry-delay 10 \
+            -X POST -H "Authorization: Bearer $TRIGGER_TOKEN" \
+            "https://job-freelance-hunter.onrender.com/run/scheduled")
+          echo "$RESPONSE"
+          TASK_ID=$(printf '%s' "$RESPONSE" | python -c 'import json,sys; print(json.load(sys.stdin)["task_id"])')
+          test -n "$TASK_ID" || { echo "Scheduler did not return a task ID"; exit 1; }
+          STATUS_URL="https://job-freelance-hunter.onrender.com/run/scheduled/status/$TASK_ID"
+
+          for attempt in $(seq 1 40); do
+            curl --fail-with-body --silent --show-error \
+              -X POST -H "Authorization: Bearer $TRIGGER_TOKEN" \
+              "https://job-freelance-hunter.onrender.com/run/scheduled" >/dev/null
+            RESULT=$(curl --fail-with-body --silent --show-error \
+              -H "Authorization: Bearer $STATUS_TOKEN" "$STATUS_URL")
+            echo "Task status check $attempt: $RESULT"
+            STATE=$(printf '%s' "$RESULT" | python -c 'import json,sys; print(json.load(sys.stdin).get("status","unknown"))')
+            case "$STATE" in
+              completed)
+                CONFIRMED=$(printf '%s' "$RESULT" | python -c 'import json,sys; print(str(json.load(sys.stdin).get("telegram_confirmed",False)).lower())')
+                test "$CONFIRMED" = "true" || { echo "Task completed without Telegram confirmation"; exit 1; }
+                echo "Draft report completed and Telegram delivery was confirmed."
+                exit 0
+                ;;
+              failed)
+                echo "Scheduled task exhausted retries: $RESULT"
+                exit 1
+                ;;
+              pending|running)
+                sleep 30
+                ;;
+              *)
+                echo "Unexpected scheduled task state: $RESULT"
+                exit 1
+                ;;
+            esac
+          done
+          echo "Timed out waiting for task completion; durable task remains available for retry."
+          exit 1
