@@ -595,6 +595,42 @@ def _start_one_shot_from_deploy():
 
 _start_one_shot_from_deploy()
 
+
+def _start_hh_readonly_diagnostic():
+    """Check HH login from Render's own session state; never submits applications."""
+    if not (
+        os.getenv("HH_STORAGE_STATE_JSON", "").strip()
+        or os.getenv("HH_STORAGE_STATE", "").strip()
+    ):
+        print("[hh-readonly-diagnostic] skipped: session state missing", flush=True)
+        return
+
+    def run_diagnostic():
+        try:
+            from hh_diagnostics import diagnose
+            result = diagnose()
+            safe_result = {
+                key: result.get(key)
+                for key in ("api", "api_http_status", "session", "web_search")
+                if key in result
+            }
+            print("[hh-readonly-diagnostic] result", safe_result, flush=True)
+        except Exception as exc:
+            print(
+                "[hh-readonly-diagnostic] failed",
+                type(exc).__name__,
+                flush=True,
+            )
+
+    threading.Thread(
+        target=run_diagnostic,
+        name="hh-readonly-diagnostic",
+        daemon=True,
+    ).start()
+
+
+_start_hh_readonly_diagnostic()
+
 @app.get("/health/application-readiness")
 def application_readiness():
     """Expose configuration presence only; never return secrets, tokens or resume data."""
