@@ -484,7 +484,7 @@ def run():
         "fresh_unique": len(fresh),
         "unique_checked": len(candidates),
         "fresh_found": len(fresh),
-        "backlog_rechecked": len(candidates),
+        "backlog_rechecked": 0,
         "descriptions_enriched": sum(bool(lead.get("enriched")) for lead in enriched),
         "unavailable_skipped": sum(bool(lead.get("unavailable")) for lead in enriched),
         "ranked": len(ranked),
