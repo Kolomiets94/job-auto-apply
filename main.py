@@ -77,13 +77,11 @@ def salary_ok(v):
         return True
     minimum = int(os.getenv("HH_MIN_SALARY_RUB", "60000"))
     maximum = int(os.getenv("HH_MAX_SALARY_RUB", "80000"))
-    # Keep a vacancy when at least one stated salary boundary is inside
-    # the configured working band. A second boundary may fall outside it.
-    stated_bounds = [
-        value for value in (salary_from, salary_to)
-        if isinstance(value, (int, float))
-    ]
-    if stated_bounds and not any(minimum <= value <= maximum for value in stated_bounds):
+    # Accept any salary interval that overlaps the configured working band.
+    # A missing lower bound is unbounded below; a missing upper bound is unbounded above.
+    lower_bound = salary_from if isinstance(salary_from, (int, float)) else float("-inf")
+    upper_bound = salary_to if isinstance(salary_to, (int, float)) else float("inf")
+    if lower_bound > maximum or upper_bound < minimum:
         return False
     return True
 
