@@ -44,20 +44,38 @@ class HHAccessUnavailable(RuntimeError):
 
 
 def salary_ok(v):
-    """Reject explicit RUB salaries below the configured floor; do not cap high salaries."""
-    if is_placement(v.get("name")):
-        return placement_is_paid({**v, "title": v.get("name"), "description": " ".join(str(x or "") for x in (v.get("snippet") or {}).values())})
-    salary = v.get("salary")
-    if not salary:
-        return True
+    """Require paid placements and reject any explicit RUB salary below the floor."""
+    description = " ".join(str(x or "") for x in (
+        v.get("description"), *(v.get("snippet") or {}).values()
+    ))
+    title = v.get("name") or v.get("title") or ""
+    if is_placement(title) and not placement_is_paid({
+        **v, "title": title, "description": description
+    }):
+        return False
 
-    currency = str(salary.get("currency") or "").upper()
+    salary = v.get("salary")
+    currency = str((salary or {}).get("currency") or "").upper()
+    salary_from = (salary or {}).get("from")
+    salary_to = (salary or {}).get("to")
+
+    # Some sources expose compensation only in the vacancy description.
+    if not salary:
+        match = re.search(
+            r"(?:уровень зарплаты|зарплата|оклад|salary|compensation)\s*[:—-]?\s*"
+            r"(?:от|from)?\s*([0-9][0-9\s\u00a0]*)"
+            r"(?:\s*(?:до|[-–—]|to)\s*([0-9][0-9\s\u00a0]*))?"
+            r"\s*(₽|руб(?:\.|лей|ля)?|RUB|RUR)",
+            description, re.I,
+        )
+        if match:
+            currency = "RUB"
+            salary_from = int(re.sub(r"\D", "", match.group(1)))
+            salary_to = int(re.sub(r"\D", "", match.group(2))) if match.group(2) else None
+
     if currency not in ("RUR", "RUB"):
         return True
-
     minimum = int(os.getenv("HH_MIN_SALARY_RUB", "60000"))
-    salary_from = salary.get("from")
-    salary_to = salary.get("to")
     if isinstance(salary_from, (int, float)):
         return salary_from >= minimum
     if isinstance(salary_to, (int, float)):

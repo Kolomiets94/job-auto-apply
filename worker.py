@@ -283,7 +283,7 @@ def run():
     fresh_jobs = [lead for lead in collect_all()
                   if not is_freelance(lead) and is_new_publication(lead)]
     enqueue_many(fresh_jobs)
-    queued = queued_leads(limit=1000)
+    queued = queued_leads(limit=100)
     merged_jobs = {_lead_key(lead): lead for lead in queued if not is_freelance(lead)}
     merged_jobs.update({_lead_key(lead): lead for lead in fresh_jobs})
     job_candidates = [lead for lead in merged_jobs.values() if is_new_publication(lead)]
@@ -293,7 +293,7 @@ def run():
     # public search feeds often omit salary even when detail pages provide it.
     enqueue_many(enriched_jobs)
     salary_rejected_jobs = sum(
-        not salary_ok({"name": lead.get("title"), "salary": lead.get("salary")})
+        not salary_ok({"name": lead.get("title"), "salary": lead.get("salary"), "description": lead.get("description")})
         for lead in enriched_jobs
     )
     enriched_jobs = [
