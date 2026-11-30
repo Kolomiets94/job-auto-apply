@@ -283,11 +283,18 @@ def run():
     fresh_jobs = [lead for lead in collect_all()
                   if not is_freelance(lead) and is_new_publication(lead)]
     enqueue_many(fresh_jobs)
-    queued = queued_leads(limit=1000)
-    merged_jobs = {_lead_key(lead): lead for lead in queued if not is_freelance(lead)}
-    merged_jobs.update({_lead_key(lead): lead for lead in fresh_jobs})
-    job_candidates = [lead for lead in merged_jobs.values() if is_new_publication(lead)]
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    # Never enrich the entire historical queue on every run. Only newly
+    # discovered publications are eligible for this bounded enrichment batch.
+    max_enrich = max(1, int(os.getenv("ENRICH_MAX_PER_RUN", "60")))
+    enrich_workers = max(1, min(8, int(os.getenv("ENRICH_WORKERS", "6"))))
+    job_candidates = fresh_jobs[:max_enrich]
+    skipped_enrichment_jobs = max(0, len(fresh_jobs) - len(job_candidates))
+    print(
+        f"[enrichment] fresh={len(fresh_jobs)} selected={len(job_candidates)} "
+        f"skipped_by_limit={skipped_enrichment_jobs} workers={enrich_workers}",
+        flush=True,
+    )
+    with ThreadPoolExecutor(max_workers=enrich_workers) as pool:
         enriched_jobs = list(pool.map(enrich_lead, job_candidates))
     # Persist enriched details for audit, then re-check the salary floor:
     # public search feeds often omit salary even when detail pages provide it.
@@ -319,18 +326,10 @@ def run():
             lead for lead in collect_freelance_all() if is_new_publication(lead)
         ]
         enqueue_many(fresh_freelance)
-        queued = queued_leads(limit=1000)
-        merged_freelance = {
-            _lead_key(lead): lead for lead in queued if is_freelance(lead)
-        }
-        merged_freelance.update({
-            _lead_key(lead): lead for lead in fresh_freelance
-        })
-        freelance_candidates = [
-            lead for lead in merged_freelance.values()
-            if is_new_publication(lead)
-        ]
-        with ThreadPoolExecutor(max_workers=3) as pool:
+        # Apply the same per-run bound to fallback freelance projects.
+        freelance_candidates = fresh_freelance[:max_enrich]
+        skipped_enrichment_jobs += max(0, len(fresh_freelance) - len(freelance_candidates))
+        with ThreadPoolExecutor(max_workers=enrich_workers) as pool:
             enriched_freelance = list(pool.map(enrich_lead, freelance_candidates))
         enqueue_many(enriched_freelance)
         freelance_leads = apply_resume_matching([
@@ -478,13 +477,14 @@ def run():
         "eligibility_diagnostics": eligibility,
         "collection_errors": list(COLLECTION_ERRORS),
         "salary_below_floor": salary_rejected_jobs,
+        "enrichment_skipped_by_limit": skipped_enrichment_jobs,
         "resume_configured": bool(load_resume_text()),
         "found": len(leads),
         "raw_found": COLLECTION_RAW_COUNT or len(fresh),
         "fresh_unique": len(fresh),
         "unique_checked": len(candidates),
         "fresh_found": len(fresh),
-        "backlog_rechecked": len(candidates),
+        "backlog_rechecked": 0,
         "descriptions_enriched": sum(bool(lead.get("enriched")) for lead in enriched),
         "unavailable_skipped": sum(bool(lead.get("unavailable")) for lead in enriched),
         "ranked": len(ranked),

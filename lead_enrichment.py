@@ -48,13 +48,14 @@ def enrich_lead(lead):
     source = str(lead.get('source') or '').lower()
     url = str(lead.get('url') or '')
     try:
-        for _ in range(3):
+        for _ in range(2):
             parts = urlsplit(url)
             if (parts.scheme != 'https' or parts.hostname not in SOURCE_HOSTS[source]
                     or parts.username or parts.password or parts.port not in (None, 443)):
                 return {**lead, 'enrichment_error': 'unverified_source_url'}
             response = requests.get(url, headers={'User-Agent': 'Mozilla/5.0'},
-                                    timeout=15, allow_redirects=False)
+                                    timeout=float(__import__('os').getenv('ENRICH_HTTP_TIMEOUT', '8')),
+                                    allow_redirects=False)
             if response.status_code in (301, 302, 303, 307, 308):
                 url = urljoin(url, response.headers.get('Location', ''))
                 continue
