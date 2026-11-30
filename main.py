@@ -44,7 +44,7 @@ class HHAccessUnavailable(RuntimeError):
 
 
 def salary_ok(v):
-    """Require paid placements and reject any explicit RUB salary below the floor."""
+    """Keep vacancies whose salary interval overlaps the configured policy band."""
     description = " ".join(str(x or "") for x in (
         v.get("description"), *(v.get("snippet") or {}).values()
     ))
@@ -54,36 +54,15 @@ def salary_ok(v):
     }):
         return False
 
-    salary = v.get("salary")
-    currency = str((salary or {}).get("currency") or "").upper()
-    salary_from = (salary or {}).get("from")
-    salary_to = (salary or {}).get("to")
-
-    # Some sources expose compensation only in the vacancy description.
-    if not salary:
-        match = re.search(
-            r"(?:уровень зарплаты|зарплата|оклад|salary|compensation)\s*[:—-]?\s*"
-            r"(?:от|from)?\s*([0-9][0-9\s\u00a0]*)"
-            r"(?:\s*(?:до|[-–—]|to)\s*([0-9][0-9\s\u00a0]*))?"
-            r"\s*(₽|руб(?:\.|лей|ля)?|RUB|RUR)",
-            description, re.I,
-        )
-        if match:
-            currency = "RUB"
-            salary_from = int(re.sub(r"\D", "", match.group(1)))
-            salary_to = int(re.sub(r"\D", "", match.group(2))) if match.group(2) else None
-
-    if currency not in ("RUR", "RUB"):
-        return True
-    minimum = int(os.getenv("HH_MIN_SALARY_RUB", "60000"))
-    maximum = int(os.getenv("HH_MAX_SALARY_RUB", "80000"))
-    # Accept any salary interval that overlaps the configured working band.
-    # A missing lower bound is unbounded below; a missing upper bound is unbounded above.
-    lower_bound = salary_from if isinstance(salary_from, (int, float)) else float("-inf")
-    upper_bound = salary_to if isinstance(salary_to, (int, float)) else float("inf")
-    if lower_bound > maximum or upper_bound < minimum:
-        return False
-    return True
+    lead = {
+        **v,
+        "title": title,
+        "description": description,
+        "salary": v.get("salary"),
+    }
+    # Rejected means the explicit interval is wholly outside the band.
+    # Manual-review intervals remain in the queue for human consideration.
+    return salary_decision(lead) != "rejected"
 
 
 def _format_text(value):
