@@ -2,6 +2,7 @@
 import re
 from typing import Any, Dict
 from entry_level import is_entry_level, is_placement, placement_is_paid
+from salary_policy import salary_decision
 
 SKILLS = {
     "react": 1.0, "typescript": 1.0, "javascript": .8, "js": .45, "html": .7,
@@ -82,34 +83,7 @@ def _money(lead: Dict[str, Any]) -> float:
 def _explicit_salary_rejected(lead: Dict[str, Any]) -> bool:
     if str(lead.get("source") or "").lower() in FREELANCE_SOURCES:
         return False
-    if is_placement(lead.get("title")):
-        return not placement_is_paid(lead)
-    salary = lead.get("salary")
-    if not salary:
-        return False
-    source = str(lead.get("source") or "").lower()
-    if isinstance(salary, dict):
-        currency = str(salary.get("currency") or "").upper()
-        salary_from = salary.get("from")
-        salary_to = salary.get("to")
-        amount = salary_from if isinstance(salary_from, (int, float)) else salary_to
-        if not isinstance(amount, (int, float)):
-            amount = salary.get("amount")
-        if not isinstance(amount, (int, float)):
-            return False
-        if currency in ("RUR", "RUB"):
-            minimum = 60000
-            if isinstance(salary_from, (int, float)):
-                return salary_from < minimum
-            return amount < minimum
-        if currency in ("USD", "$"):
-            # RemoteOK-style annual salaries are converted to a monthly comparison.
-            period = str(salary.get("period") or "").lower()
-            monthly = amount / 12.0 if period in ("year", "yearly", "annual", "annually") else amount
-            if not period and source == "remoteok" and amount > 12000:
-                monthly = amount / 12.0
-            return monthly < 1000
-    return False
+    return salary_decision(lead) == "rejected"
 
 
 def _location_rejected(lead: Dict[str, Any], text: str) -> bool:
@@ -274,6 +248,9 @@ def _work_format_rejection(lead: Dict[str, Any]) -> str | None:
 def rank_lead(lead: Dict[str, Any]) -> Dict[str, Any]:
     text = _text(lead)
     title = str(lead.get("title") or "").lower()
+    employer = " ".join(str(lead.get(key) or "") for key in ("company", "employer", "company_name")).casefold()
+    if re.search(r"(?<![a-zа-я0-9])aston(?![a-zа-я0-9])", employer):
+        return {**lead, "profit_score": 0, "eligible": False, "rank_reason": "excluded employer"}
     # Relevant frontend/web internships and trainee roles are valid entry-level targets.
     # Compensation and the same location/stack filters still apply below.
     if is_placement(title) and not placement_is_paid({**lead, "title": title}):
@@ -320,7 +297,7 @@ def rank_lead(lead: Dict[str, Any]) -> Dict[str, Any]:
     if "remote-job.ru/vacancy/show/729285/" in str(lead.get("url") or ""):
         return {**lead, "profit_score": 0, "eligible": False, "rank_reason": "known stale vacancy (2023)"}
     if _explicit_salary_rejected(lead):
-        return {**lead, "profit_score": 0, "eligible": False, "rank_reason": "salary below configured floor"}
+        return {**lead, "profit_score": 0, "eligible": False, "rank_reason": "salary outside configured range"}
     if _location_rejected(lead, text):
         return {**lead, "profit_score": 0, "eligible": False, "rank_reason": "explicit location/work-authorization restriction"}
 
