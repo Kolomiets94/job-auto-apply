@@ -9,14 +9,40 @@ def _isolated_db(monkeypatch, tmp_path):
     monkeypatch.setattr(queue_store, "DB_PATH", str(tmp_path / "worker.sqlite3"))
 
 
-def test_supervised_worker_completes_persisted_task_in_dry_run(monkeypatch, tmp_path):
+def _delivered_report():
+    return {"summary_delivery": {"status": "SENT", "parts": 1}}
+
+
+def test_supervised_worker_completes_persisted_task_only_after_telegram_delivery(monkeypatch, tmp_path):
     _isolated_db(monkeypatch, tmp_path)
     monkeypatch.setenv("DRY_RUN", "1")
     scheduled_tasks.enqueue_scheduled_task("worker-run")
     calls = []
-    assert scheduled_worker.process_one("test-worker", lambda: calls.append("ran")) is True
+
+    def run():
+        calls.append("ran")
+        return _delivered_report()
+
+    assert scheduled_worker.process_one("test-worker", run) is True
     assert calls == ["ran"]
     assert scheduled_tasks.scheduled_task_status("worker-run")["status"] == "completed"
+
+
+def test_supervised_worker_retries_when_telegram_delivery_is_not_confirmed(monkeypatch, tmp_path):
+    _isolated_db(monkeypatch, tmp_path)
+    monkeypatch.setenv("DRY_RUN", "1")
+    scheduled_tasks.enqueue_scheduled_task("telegram-failed-run")
+
+    with pytest.raises(RuntimeError, match="did not confirm Telegram summary delivery"):
+        scheduled_worker.process_one(
+            "test-worker",
+            lambda: {"summary_delivery": {"status": "FAILED", "reason": "timeout"}},
+        )
+
+    status = scheduled_tasks.scheduled_task_status("telegram-failed-run")
+    assert status["status"] == "pending"
+    assert status["attempts"] == 1
+    assert "Telegram" in status["last_error"]
 
 
 def test_supervised_worker_fails_closed_without_dry_run(monkeypatch, tmp_path):
@@ -30,7 +56,6 @@ def test_supervised_worker_fails_closed_without_dry_run(monkeypatch, tmp_path):
     status = scheduled_tasks.scheduled_task_status("unsafe-run")
     assert status["status"] == "pending"
     assert status["attempts"] == 1
-
 
 
 def test_free_tier_trigger_starts_one_task_in_background(monkeypatch):
