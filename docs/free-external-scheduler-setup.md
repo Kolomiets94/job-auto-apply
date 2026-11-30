@@ -19,7 +19,7 @@ The free cron-job.org service supports custom HTTP methods and headers. Create a
 
 - URL: `https://job-freelance-hunter.onrender.com/run/scheduled/external`
 - Method: `POST`
-- Schedule: `25 3,5,7,9,11 * * *` (UTC), which is 08:25, 10:25, 12:25, 14:25 and 16:25 in Yekaterinburg (UTC+5)
+- Schedule: `17 3-11 * * *` (UTC), which is every hour from 08:17 through 16:17 in Yekaterinburg (UTC+5), matching GitHub Actions
 - Custom header: `X-Hunter-Scheduler-Key: <the Render secret>`
 - Response saving: off, to avoid retaining unnecessary response data
 
