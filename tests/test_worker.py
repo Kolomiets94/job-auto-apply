@@ -297,3 +297,14 @@ def test_run_rechecks_explicit_salary_after_enrichment(monkeypatch):
     assert report["stats"]["drafted"] == 0
     assert report["stats"]["submitted"] == 0
     dispatch.assert_not_called()
+
+
+
+def test_salary_ok_enforces_60000_to_80000_rub_range(monkeypatch):
+    monkeypatch.setenv("HH_MIN_SALARY_RUB", "60000")
+    monkeypatch.setenv("HH_MAX_SALARY_RUB", "80000")
+    assert worker.salary_ok({"name": "Frontend", "salary": {"from": 60000, "to": 80000, "currency": "RUR"}})
+    assert not worker.salary_ok({"name": "Frontend", "salary": {"from": 81000, "to": None, "currency": "RUR"}})
+    assert not worker.salary_ok({"name": "Frontend", "salary": {"from": 60000, "to": 90000, "currency": "RUR"}})
+    assert not worker.salary_ok({"name": "Frontend", "description": "Зарплата от 90 000 руб."})
+    assert worker.salary_ok({"name": "Frontend", "description": "Зарплата 70 000 руб."})
