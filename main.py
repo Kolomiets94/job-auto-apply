@@ -76,10 +76,13 @@ def salary_ok(v):
     if currency not in ("RUR", "RUB"):
         return True
     minimum = int(os.getenv("HH_MIN_SALARY_RUB", "60000"))
+    maximum = int(os.getenv("HH_MAX_SALARY_RUB", "80000"))
     if isinstance(salary_from, (int, float)):
-        return salary_from >= minimum
+        if salary_from < minimum or salary_from > maximum:
+            return False
     if isinstance(salary_to, (int, float)):
-        return salary_to >= minimum
+        if salary_to < minimum or salary_to > maximum:
+            return False
     return True
 
 
