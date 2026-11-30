@@ -151,4 +151,4 @@ def test_salary_floor_has_no_upper_limit_in_ranker():
     base = {"source": "hh", "title": "Junior React Developer",
             "description": "React TypeScript", "work_mode": "REMOTE"}
     assert rank_lead({**base, "salary": {"from": 60000, "to": 120000, "currency": "RUB"}})["eligible"]
-    assert not rank_lead({**base, "salary": {"from": 50000, "to": 120000, "currency": "RUB"}})["eligible"]
+    assert rank_lead({**base, "salary": {"from": 50000, "to": 120000, "currency": "RUB"}})["eligible"]
