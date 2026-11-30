@@ -1,4 +1,4 @@
-""""Conservative monthly salary policy for employment vacancies."""
+"""Conservative monthly salary policy for employment vacancies."""
 import re
 
 # The user's working salary band applies uniformly to regular roles and paid placements.
@@ -6,8 +6,8 @@ REGULAR_MIN_RUB = 60_000
 PLACEMENT_MIN_RUB = 60_000
 REGULAR_MAX_RUB = 80_000
 PLACEMENT_MAX_RUB = 80_000
-_UNPAID = re.compile(r"\\bunpaid\\b|\\bnon[- ]paid\\b|\\bwithout (?:pay|compensation)\\b|неоплачиваем\\w*|без\\s+оплаты|оплата\\s+не\\s+предусмотрена|не\\s+оплачива", re.I)
-_AMOUNT = re.compile(r"(?P<amount>\\d[\\d\\s\\u00a0]*(?:[.,]\\d+)?)\\s*(?P<currency>₽|руб(?:лей|ля|ль)?\\.?|RUB|RUR|USD|\\$|EUR|€)", re.I)
+_UNPAID = re.compile(r"\bunpaid\b|\bnon[- ]paid\b|\bwithout (?:pay|compensation)\b|неоплачиваем\w*|без\s+оплаты|оплата\s+не\s+предусмотрена|не\s+оплачива", re.I)
+_AMOUNT = re.compile(r"(?P<amount>\d[\d\s\u00a0]*(?:[.,]\d+)?)\s*(?P<currency>₽|руб(?:лей|ля|ль)?\.?|RUB|RUR|USD|\$|EUR|€)", re.I)
 
 
 def _monthly_factor(period):
@@ -22,11 +22,11 @@ def _monthly_factor(period):
 
 def _period_from_text(text):
     text = str(text or "").lower()
-    if re.search(r"\\b(?:per\\s+)?(?:year|yearly|annual(?:ly)?)\\b|в\\s+год|годов\\w*|годовая", text): return "year"
-    if re.search(r"\\b(?:per\\s+)?week(?:ly)?\\b|в\\s+недел\\w*|недельно", text): return "week"
-    if re.search(r"\\b(?:per\\s+)?day\\b|в\\s+день|ежедневно", text): return "day"
-    if re.search(r"\\b(?:per\\s+)?hour(?:ly)?\\b|в\\s+час|почасов\\w*", text): return "hour"
-    if re.search(r"\\b(?:per\\s+)?month(?:ly)?\\b|в\\s+месяц|за\\s+месяц|ежемесячно", text): return "month"
+    if re.search(r"\b(?:per\s+)?(?:year|yearly|annual(?:ly)?)\b|в\s+год|годов\w*|годовая", text): return "year"
+    if re.search(r"\b(?:per\s+)?week(?:ly)?\b|в\s+недел\w*|недельно", text): return "week"
+    if re.search(r"\b(?:per\s+)?day\b|в\s+день|ежедневно", text): return "day"
+    if re.search(r"\b(?:per\s+)?hour(?:ly)?\b|в\s+час|почасов\w*", text): return "hour"
+    if re.search(r"\b(?:per\s+)?month(?:ly)?\b|в\s+месяц|за\s+месяц|ежемесячно", text): return "month"
     return None
 
 
@@ -46,7 +46,7 @@ def salary_decision(lead):
     regular vacancies.
     """
     title = str(lead.get("title") or lead.get("name") or "")
-    placement = bool(re.search(r"\\bintern(?:ship)?\\b|\\btrainee\\b|стаж[её]р|стажиров|практикант|практик", title, re.I))
+    placement = bool(re.search(r"\bintern(?:ship)?\b|\btrainee\b|стаж[её]р|стажиров|практикант|практик", title, re.I))
     if str(lead.get("source") or "").lower() in {
         "fl_ru", "habr_freelance", "freelancehunt", "peopleperhour",
         "prolinker", "prolinker_firecrawl", "upwork_frontend", "weblancer", "freelancer_com",
@@ -71,7 +71,7 @@ def salary_decision(lead):
     else:
         match = _AMOUNT.search(salary_text) or _AMOUNT.search(combined)
         if match:
-            raw = match.group("amount").replace("\\u00a0", "").replace(" ", "").replace(",", ".")
+            raw = match.group("amount").replace("\u00a0", "").replace(" ", "").replace(",", ".")
             try: amount = float(raw)
             except ValueError: amount = None
             currency = match.group("currency").upper()
