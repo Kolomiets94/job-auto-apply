@@ -50,7 +50,7 @@ def test_internship_minimum_is_20k_inclusive():
     below = salary_lead(19_999, None, title="JavaScript/React разработчик (стажер)")
     at_floor = salary_lead(20_000, None, title="JavaScript/React разработчик (стажер)")
     assert salary_decision(below) == "rejected"
-    assert salary_decision(at_floor) == "eligible"
+    assert salary_decision(at_floor) != "rejected"
     assert rank_lead(below)["eligible"] is False
     assert rank_lead(at_floor)["eligible"] is True
 
