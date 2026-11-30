@@ -96,6 +96,10 @@ def salary_decision(lead):
         # an interval whose lower bound is unknown needs manual review.
         if monthly_high < floor:
             return "rejected"
+        # A declared internship starting amount below 20k is rejected even
+        # when the upper endpoint is absent (unbounded interval).
+        if low is not None and monthly_low < floor:
+            return "rejected"
         if monthly_low < floor:
             return "manual_review"
         return "eligible"
