@@ -50,3 +50,34 @@ def test_scheduled_queue_diagnostics_redacts_error_and_metadata(monkeypatch):
     assert "https://example.test" not in task["last_error"]
     assert "worker_id" not in task
     assert "payload" not in task
+
+
+def test_scheduled_task_status_requires_valid_workflow_oidc(monkeypatch):
+    client = app_module.app.test_client()
+    response = client.get("/run/scheduled/status/2026-11-30T07")
+    assert response.status_code == 401
+
+
+def test_scheduled_task_status_returns_delivery_confirmation(monkeypatch):
+    monkeypatch.setattr(app_module, "_scheduler_claims", lambda audience=None: {
+        "repository": "Kolomiets94/job-auto-apply"
+    })
+    monkeypatch.setattr(
+        "scheduled_tasks.scheduled_task_status",
+        lambda task_id: {
+            "id": task_id, "status": "completed", "attempts": 1,
+            "updated_at": "2026-11-30T07:30:00+00:00", "last_error": None,
+        },
+    )
+    client = app_module.app.test_client()
+    response = client.get("/run/scheduled/status/2026-11-30T07")
+    assert response.status_code == 200
+    assert response.get_json()["status"] == "completed"
+    assert response.get_json()["telegram_confirmed"] is True
+
+
+def test_scheduled_task_status_rejects_malformed_task_id(monkeypatch):
+    monkeypatch.setattr(app_module, "_scheduler_claims", lambda audience=None: {"repository": "Kolomiets94/job-auto-apply"})
+    client = app_module.app.test_client()
+    response = client.get("/run/scheduled/status/not-a-task")
+    assert response.status_code == 400
