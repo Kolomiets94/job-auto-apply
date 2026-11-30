@@ -82,3 +82,95 @@ def test_scheduled_trigger_requires_persistent_storage(monkeypatch):
     response = service.app.test_client().post("/run/scheduled")
     assert response.status_code == 503
     assert response.json["error"] == "persistent_database_required"
+
+
+def test_external_scheduler_trigger_requires_long_secret(monkeypatch):
+    monkeypatch.setenv("HUNTER_EXTERNAL_SCHEDULER_TOKEN", "short")
+    response = service.app.test_client().post(
+        "/run/scheduled/external",
+        headers={"X-Hunter-Scheduler-Key": "short"},
+    )
+    assert response.status_code == 401
+
+
+def test_external_scheduler_trigger_enqueues_and_wakes_idempotently(monkeypatch):
+    monkeypatch.setenv("HUNTER_EXTERNAL_SCHEDULER_TOKEN", "x" * 40)
+    monkeypatch.setenv("DATABASE_URL", "configured-for-test")
+    monkeypatch.setenv("DRY_RUN", "1")
+    monkeypatch.setenv("HUNTER_SCHEDULED_QUEUE_ENABLED", "1")
+    enqueued = []
+    wakes = []
+    monkeypatch.setattr(
+        "scheduled_tasks.enqueue_scheduled_task",
+        lambda task_id, payload: enqueued.append((task_id, payload)) or len(enqueued) == 1,
+    )
+    monkeypatch.setattr("scheduled_worker.start_one_task", lambda worker: wakes.append(worker))
+    client = service.app.test_client()
+    headers = {"X-Hunter-Scheduler-Key": "x" * 40}
+    first = client.post("/run/scheduled/external", headers=headers)
+    second = client.post("/run/scheduled/external", headers=headers)
+    assert first.status_code == 202
+    assert second.status_code == 200
+    assert first.json["task_id"] == second.json["task_id"]
+    assert [item[1]["event_name"] for item in enqueued] == ["external-cron", "external-cron"]
+    assert len(wakes) == 2
+
+
+def test_external_scheduler_trigger_fails_closed_when_queue_or_dry_run_disabled(monkeypatch):
+    monkeypatch.setenv("HUNTER_EXTERNAL_SCHEDULER_TOKEN", "x" * 40)
+    monkeypatch.setenv("DATABASE_URL", "configured-for-test")
+    headers = {"X-Hunter-Scheduler-Key": "x" * 40}
+    client = service.app.test_client()
+    monkeypatch.setenv("DRY_RUN", "0")
+    assert client.post("/run/scheduled/external", headers=headers).status_code == 409
+    monkeypatch.setenv("DRY_RUN", "1")
+    monkeypatch.setenv("HUNTER_SCHEDULED_QUEUE_ENABLED", "0")
+    assert client.post("/run/scheduled/external", headers=headers).status_code == 503
+
+
+def test_external_scheduler_health_requires_secret(monkeypatch):
+    monkeypatch.setenv("HUNTER_EXTERNAL_SCHEDULER_TOKEN", "x" * 40)
+    response = service.app.test_client().get("/run/scheduled/external/health")
+    assert response.status_code == 401
+
+
+def test_external_scheduler_health_confirms_latest_completed_task(monkeypatch):
+    from datetime import datetime as RealDateTime, timezone
+
+    class FixedDateTime(RealDateTime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 11, 30, 7, 30, tzinfo=timezone.utc)
+
+    monkeypatch.setattr(service, "datetime", FixedDateTime)
+    monkeypatch.setenv("HUNTER_EXTERNAL_SCHEDULER_TOKEN", "x" * 40)
+    monkeypatch.setattr(
+        "scheduled_tasks.scheduled_task_status",
+        lambda task_id: {"id": task_id, "status": "completed"},
+    )
+    response = service.app.test_client().get(
+        "/run/scheduled/external/health",
+        headers={"X-Hunter-Scheduler-Key": "x" * 40},
+    )
+    assert response.status_code == 200
+    assert response.json["task_id"] == "2026-11-30T07"
+    assert response.json["telegram_confirmed"] is True
+
+
+def test_external_scheduler_health_alerts_on_stale_missing_run(monkeypatch):
+    from datetime import datetime as RealDateTime, timezone
+
+    class FixedDateTime(RealDateTime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 11, 30, 8, 20, tzinfo=timezone.utc)
+
+    monkeypatch.setattr(service, "datetime", FixedDateTime)
+    monkeypatch.setenv("HUNTER_EXTERNAL_SCHEDULER_TOKEN", "x" * 40)
+    monkeypatch.setattr("scheduled_tasks.scheduled_task_status", lambda task_id: None)
+    response = service.app.test_client().get(
+        "/run/scheduled/external/health",
+        headers={"X-Hunter-Scheduler-Key": "x" * 40},
+    )
+    assert response.status_code == 503
+    assert response.json["status"] == "missing"

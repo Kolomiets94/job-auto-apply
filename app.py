@@ -278,6 +278,80 @@ def run_hunter():
     return jsonify(run_worker())
 
 
+@app.get("/run/scheduled/external/health")
+def external_scheduler_health():
+    """Monitor the most recent expected run without exposing queue internals."""
+    expected = os.getenv("HUNTER_EXTERNAL_SCHEDULER_TOKEN", "").strip()
+    provided = request.headers.get("X-Hunter-Scheduler-Key", "").strip()
+    if not expected or len(expected) < 32 or not hmac.compare_digest(provided, expected):
+        return jsonify({"error": "unauthorized"}), 401
+    try:
+        from datetime import timedelta
+        from scheduled_tasks import scheduled_task_status
+        now = datetime.now(timezone.utc)
+        candidates = []
+        for days_back in (0, 1):
+            day = now.date() - timedelta(days=days_back)
+            for hour in (3, 5, 7, 9, 11):
+                scheduled = datetime(day.year, day.month, day.day, hour, 25, tzinfo=timezone.utc)
+                if scheduled <= now:
+                    candidates.append(scheduled)
+        if not candidates:
+            return jsonify({"status": "waiting_for_first_daily_run"}), 200
+        expected_at = max(candidates)
+        task_id = expected_at.strftime("%Y-%m-%dT%H")
+        age_seconds = int((now - expected_at).total_seconds())
+        task = scheduled_task_status(task_id)
+        if not task:
+            state = "missing"
+            status_code = 200 if age_seconds <= 45 * 60 else 503
+        else:
+            state = task["status"]
+            status_code = 200
+            if state == "failed" or (state in ("pending", "running") and age_seconds > 45 * 60):
+                status_code = 503
+        return jsonify({
+            "status": state,
+            "task_id": task_id,
+            "age_seconds": age_seconds,
+            "telegram_confirmed": bool(task and state == "completed"),
+        }), status_code
+    except Exception:
+        app.logger.warning("External scheduler health check unavailable", exc_info=True)
+        return jsonify({"error": "scheduler_health_unavailable"}), 503
+
+
+@app.post("/run/scheduled/external")
+def run_scheduled_external():
+    """Idempotent draft-only trigger for a separately configured free cron provider."""
+    expected = os.getenv("HUNTER_EXTERNAL_SCHEDULER_TOKEN", "").strip()
+    provided = request.headers.get("X-Hunter-Scheduler-Key", "").strip()
+    if not expected or len(expected) < 32 or not hmac.compare_digest(provided, expected):
+        return jsonify({"error": "unauthorized"}), 401
+    if os.getenv("DRY_RUN", "").strip().lower() not in ("1", "true", "yes"):
+        return jsonify({"error": "draft_mode_required"}), 409
+    if not os.getenv("DATABASE_URL", "").strip():
+        return jsonify({"error": "persistent_database_required"}), 503
+    if os.getenv("HUNTER_SCHEDULED_QUEUE_ENABLED", "").strip().lower() not in ("1", "true", "yes"):
+        return jsonify({"error": "scheduled_queue_required"}), 503
+
+    slot = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H")
+    try:
+        from scheduled_tasks import enqueue_scheduled_task
+        from scheduled_worker import start_one_task
+        inserted = enqueue_scheduled_task(
+            slot, {"event_name": "external-cron", "source": "independent-trigger"}
+        )
+        # Even an idempotent duplicate request wakes a pending/expired task.
+        start_one_task(run_worker)
+    except Exception:
+        app.logger.exception("External scheduled trigger could not enqueue or wake worker")
+        return jsonify({"error": "schedule_queue_unavailable"}), 503
+    status = "queued" if inserted else "already_queued"
+    print("[scheduled-external] persisted task", slot, status, flush=True)
+    return jsonify({"status": status, "task_id": slot}), 202 if inserted else 200
+
+
 @app.post("/run/scheduled")
 def run_scheduled():
     """A fast, idempotent trigger for a free external HTTP scheduler.
