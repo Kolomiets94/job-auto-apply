@@ -261,3 +261,39 @@ def test_collect_freelance_all_deduplicates_only_when_requested(monkeypatch):
         leads = worker.collect_freelance_all()
     assert leads == [same]
     assert worker.COLLECTION_RAW_COUNT == 2
+
+
+def test_run_rechecks_explicit_salary_after_enrichment(monkeypatch):
+    lead = {
+        "source": "hh",
+        "category": "frontend",
+        "title": "Junior React Developer",
+        "url": "https://hh.ru/vacancy/999",
+        "salary": None,
+    }
+    enriched = {
+        **lead,
+        "salary": {"from": 40000, "to": None, "currency": "RUR"},
+    }
+    monkeypatch.setenv("DRY_RUN", "1")
+    monkeypatch.setenv("HH_MIN_SALARY_RUB", "60000")
+    monkeypatch.setattr(worker, "JOB_COLLECTORS", ())
+    monkeypatch.setattr("lead_enrichment.enrich_lead", lambda item: enriched)
+    with patch.object(worker, "collect_all", return_value=[lead]), \
+         patch.object(worker, "collect_freelance_all", return_value=[]), \
+         patch.object(worker, "enqueue_many"), \
+         patch.object(worker, "queued_leads", return_value=[]), \
+         patch.object(worker, "apply_resume_matching", side_effect=lambda items: items), \
+         patch.object(worker, "rank_leads", side_effect=lambda items: items), \
+         patch.object(worker, "submitted_today", return_value=0), \
+         patch.object(worker, "submitted_this_week", return_value=0), \
+         patch.object(worker, "was_submitted", return_value=False), \
+         patch.object(worker, "set_state"), \
+         patch.object(worker, "dispatch") as dispatch, \
+         patch.object(worker, "send_message", return_value={"status": "SENT"}), \
+         patch.object(worker, "send_notification", return_value={"status": "SENT"}):
+        report = worker.run()
+    assert report["stats"]["salary_below_floor"] == 1
+    assert report["stats"]["drafted"] == 0
+    assert report["stats"]["submitted"] == 0
+    dispatch.assert_not_called()

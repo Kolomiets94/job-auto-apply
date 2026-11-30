@@ -5,7 +5,7 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from job_sources import JOB_COLLECTORS
 
-from main import QUERIES, HYBRID_QUERIES, HHAccessUnavailable, hh_search, hh_hybrid_search, remoteok
+from main import QUERIES, HYBRID_QUERIES, HHAccessUnavailable, hh_search, hh_hybrid_search, remoteok, salary_ok
 from freelance_sources import (
     collect_freelance, collect_peopleperhour, collect_prolinker,
     collect_weblancer, collect_freelancer_com,
@@ -289,7 +289,17 @@ def run():
     job_candidates = [lead for lead in merged_jobs.values() if is_new_publication(lead)]
     with ThreadPoolExecutor(max_workers=3) as pool:
         enriched_jobs = list(pool.map(enrich_lead, job_candidates))
+    # Persist enriched details for audit, then re-check the salary floor:
+    # public search feeds often omit salary even when detail pages provide it.
     enqueue_many(enriched_jobs)
+    salary_rejected_jobs = sum(
+        not salary_ok({"name": lead.get("title"), "salary": lead.get("salary")})
+        for lead in enriched_jobs
+    )
+    enriched_jobs = [
+        lead for lead in enriched_jobs
+        if salary_ok({"name": lead.get("title"), "salary": lead.get("salary")})
+    ]
     job_leads = apply_resume_matching([
         lead for lead in enriched_jobs
         if not lead.get("unavailable") and is_new_publication(lead)
@@ -467,6 +477,7 @@ def run():
         "source_counts": source_counts,
         "eligibility_diagnostics": eligibility,
         "collection_errors": list(COLLECTION_ERRORS),
+        "salary_below_floor": salary_rejected_jobs,
         "resume_configured": bool(load_resume_text()),
         "found": len(leads),
         "raw_found": COLLECTION_RAW_COUNT or len(fresh),
