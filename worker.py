@@ -289,8 +289,9 @@ def run():
     job_candidates = [lead for lead in merged_jobs.values() if is_new_publication(lead)]
     with ThreadPoolExecutor(max_workers=3) as pool:
         enriched_jobs = list(pool.map(enrich_lead, job_candidates))
-    # Re-check the salary floor after enrichment: public search feeds often omit
-    # salary even when the vacancy detail page provides an explicit amount.
+    # Persist enriched details for audit, then re-check the salary floor:
+    # public search feeds often omit salary even when detail pages provide it.
+    enqueue_many(enriched_jobs)
     salary_rejected_jobs = sum(
         not salary_ok({"name": lead.get("title"), "salary": lead.get("salary")})
         for lead in enriched_jobs
@@ -299,7 +300,6 @@ def run():
         lead for lead in enriched_jobs
         if salary_ok({"name": lead.get("title"), "salary": lead.get("salary")})
     ]
-    enqueue_many(enriched_jobs)
     job_leads = apply_resume_matching([
         lead for lead in enriched_jobs
         if not lead.get("unavailable") and is_new_publication(lead)
