@@ -17,7 +17,6 @@ QUERIES=[
     ("frontend","junior JavaScript"),
     ("frontend","младший frontend"),
     ("frontend","frontend разработчик"),
-    ("frontend","React разработчик"),
     ("frontend","разработчик интерфейсов"),
     ("frontend","web frontend developer"),
     ("frontend","начинающий frontend разработчик"),
