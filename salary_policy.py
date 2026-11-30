@@ -91,5 +91,8 @@ def salary_decision(lead):
     monthly_high = high * factor if high is not None else float("inf")
     if monthly_low > monthly_high: monthly_low, monthly_high = monthly_high, monthly_low
     if monthly_high < floor or monthly_low > ceiling: return "rejected"
+    # A placement with a stated starting salary below the floor is not acceptable,
+    # even if the upper bound is omitted or the interval otherwise overlaps.
+    if placement and low is not None and monthly_low < floor: return "rejected"
     if monthly_low < floor or monthly_high > ceiling: return "manual_review"
     return "eligible"
