@@ -2,7 +2,7 @@ name: Job hunter — reports at 08:17, 10:17, 12:17, 14:17, 16:17 Yekaterinburg
 
 on:
   schedule:
-    # Yekaterinburg is UTC+5. Run away from the top of the hour to reduce schedule congestion.
+    # Yekaterinburg is UTC+5. Run away from the top of the hour to reduce GitHub cron congestion.
     - cron: "17 3,5,7,9,11 * * *"
   workflow_dispatch:
 
@@ -15,20 +15,84 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  trigger:
+  trigger-and-confirm:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 25
     steps:
-      - name: Trigger the scheduled draft-only run and ATS market report
+      - name: Obtain narrowly scoped OIDC tokens
+        id: tokens
+        shell: bash
         run: |
-          TOKEN_RESPONSE=$(curl --fail --silent --show-error \
-            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=https%3A%2F%2Fjob-freelance-hunter.onrender.com%2Frun%2Fscheduled")
-          OIDC_TOKEN=$(printf '%s' "$TOKEN_RESPONSE" | python -c 'import json,sys; print(json.load(sys.stdin)["value"])')
-          test -n "$OIDC_TOKEN" || { echo "Could not obtain GitHub OIDC token"; exit 1; }
-          echo "::add-mask::$OIDC_TOKEN"
-          curl --fail-with-body --silent --show-error \
-            --retry 2 --retry-delay 10 \
-            -X POST \
-            -H "Authorization: Bearer $OIDC_TOKEN" \
-            "https://job-freelance-hunter.onrender.com/run/scheduled"
+          get_oidc_token() {
+            local audience="$1"
+            local encoded
+            encoded=$(python -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$audience")
+            local response
+            response=$(curl --fail --silent --show-error \
+              -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+              "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${encoded}")
+            printf '%s' "$response" | python -c 'import json,sys; print(json.load(sys.stdin)["value"])'
+          }
+          TRIGGER_TOKEN=$(get_oidc_token "https://job-freelance-hunter.onrender.com/run/scheduled")
+          STATUS_TOKEN=$(get_oidc_token "https://job-freelance-hunter.onrender.com/run/scheduled/status")
+          test -n "$TRIGGER_TOKEN" && test -n "$STATUS_TOKEN"
+          echo "::add-mask::$TRIGGER_TOKEN"
+          echo "::add-mask::$STATUS_TOKEN"
+          echo "trigger_token=$TRIGGER_TOKEN" >> "$GITHUB_OUTPUT"
+          echo "status_token=$STATUS_TOKEN" >> "$GITHUB_OUTPUT"
+
+      - name: Enqueue and repeatedly wake the durable worker
+        id: enqueue
+        shell: bash
+        env:
+          TRIGGER_TOKEN: ${{ steps.tokens.outputs.trigger_token }}
+        run: |
+          RESPONSE=$(curl --fail-with-body --silent --show-error \
+            --retry 3 --retry-delay 10 \
+            -X POST -H "Authorization: Bearer $TRIGGER_TOKEN" \
+            "https://job-freelance-hunter.onrender.com/run/scheduled")
+          echo "$RESPONSE"
+          TASK_ID=$(printf '%s' "$RESPONSE" | python -c 'import json,sys; print(json.load(sys.stdin)["task_id"])')
+          test -n "$TASK_ID" || { echo "Scheduler did not return a task ID"; exit 1; }
+          echo "task_id=$TASK_ID" >> "$GITHUB_OUTPUT"
+
+      - name: Wait for durable completion and Telegram confirmation
+        shell: bash
+        env:
+          TRIGGER_TOKEN: ${{ steps.tokens.outputs.trigger_token }}
+          STATUS_TOKEN: ${{ steps.tokens.outputs.status_token }}
+          TASK_ID: ${{ steps.enqueue.outputs.task_id }}
+        run: |
+          STATUS_URL="https://job-freelance-hunter.onrender.com/run/scheduled/status/$TASK_ID"
+          for attempt in $(seq 1 40); do
+            # Repeated idempotent POSTs wake the worker after Render free-tier
+            # spin-down/restarts; the durable task ID prevents duplicate runs.
+            curl --fail-with-body --silent --show-error \
+              -X POST -H "Authorization: Bearer $TRIGGER_TOKEN" \
+              "https://job-freelance-hunter.onrender.com/run/scheduled" >/dev/null
+            RESULT=$(curl --fail-with-body --silent --show-error \
+              -H "Authorization: Bearer $STATUS_TOKEN" "$STATUS_URL")
+            echo "Task status check $attempt: $RESULT"
+            STATE=$(printf '%s' "$RESULT" | python -c 'import json,sys; print(json.load(sys.stdin).get("status","unknown"))')
+            case "$STATE" in
+              completed)
+                CONFIRMED=$(printf '%s' "$RESULT" | python -c 'import json,sys; print(str(json.load(sys.stdin).get("telegram_confirmed",False)).lower())')
+                test "$CONFIRMED" = "true" || { echo "Task completed without Telegram confirmation"; exit 1; }
+                echo "Scheduled report completed and Telegram delivery was confirmed."
+                exit 0
+                ;;
+              failed)
+                echo "Scheduled task exhausted retries: $RESULT"
+                exit 1
+                ;;
+              pending|running)
+                sleep 30
+                ;;
+              *)
+                echo "Unexpected scheduled task state: $RESULT"
+                exit 1
+                ;;
+            esac
+          done
+          echo "Timed out waiting for scheduled task completion; durable task remains available for retry."
+          exit 1
