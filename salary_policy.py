@@ -1,10 +1,11 @@
 """Conservative monthly salary policy for employment vacancies."""
 import re
 
-REGULAR_MIN_RUB = 50_000
-PLACEMENT_MIN_RUB = 0
-REGULAR_MAX_RUB = 70_000
-PLACEMENT_MAX_RUB = 50_000
+# The user's working salary band applies uniformly to regular roles and paid placements.
+REGULAR_MIN_RUB = 60_000
+PLACEMENT_MIN_RUB = 60_000
+REGULAR_MAX_RUB = 80_000
+PLACEMENT_MAX_RUB = 80_000
 _UNPAID = re.compile(r"\bunpaid\b|\bnon[- ]paid\b|\bwithout (?:pay|compensation)\b|неоплачиваем\w*|без\s+оплаты|оплата\s+не\s+предусмотрена|не\s+оплачива", re.I)
 _AMOUNT = re.compile(r"(?P<amount>\d[\d\s\u00a0]*(?:[.,]\d+)?)\s*(?P<currency>₽|руб(?:лей|ля|ль)?\.?|RUB|RUR|USD|\$|EUR|€)", re.I)
 
@@ -36,7 +37,14 @@ def _number(value, allow_zero=False):
 
 
 def salary_decision(lead):
-    """Return eligible, rejected, or manual_review for a job's salary."""
+    """Return eligible, rejected, or manual_review for a job's salary.
+
+    Explicit salary intervals are accepted when they overlap the configured
+    60,000–80,000 RUB monthly working band. Missing interval endpoints are
+    treated as unbounded; wholly out-of-band intervals are rejected.
+    Unknown salary remains permissive for placements and manual-review for
+    regular vacancies.
+    """
     title = str(lead.get("title") or lead.get("name") or "")
     placement = bool(re.search(r"\bintern(?:ship)?\b|\btrainee\b|стаж[её]р|стажиров|практикант|практик", title, re.I))
     if str(lead.get("source") or "").lower() in {
@@ -76,9 +84,11 @@ def salary_decision(lead):
     if low is None and high is None: return "eligible" if placement else "manual_review"
     if currency not in ("RUR", "RUB"): return "manual_review"
     factor = _monthly_factor(period)
-    if factor is None or low is None: return "manual_review"
-    monthly_low = low * factor
-    monthly_high = (high if high is not None else low) * factor
+    if factor is None: return "manual_review"
+
+    # An omitted lower/upper endpoint means the interval is unbounded on that side.
+    monthly_low = low * factor if low is not None else float("-inf")
+    monthly_high = high * factor if high is not None else float("inf")
     if monthly_low > monthly_high: monthly_low, monthly_high = monthly_high, monthly_low
     if monthly_high < floor or monthly_low > ceiling: return "rejected"
     if monthly_low < floor or monthly_high > ceiling: return "manual_review"
