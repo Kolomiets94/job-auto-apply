@@ -19,8 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - name: Obtain narrowly scoped OIDC tokens
-        id: tokens
+      - name: Enqueue, wake worker and wait for Telegram confirmation
         shell: bash
         run: |
           get_oidc_token() {
@@ -33,20 +32,13 @@ jobs:
               "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${encoded}")
             printf '%s' "$response" | python -c 'import json,sys; print(json.load(sys.stdin)["value"])'
           }
+
           TRIGGER_TOKEN=$(get_oidc_token "https://job-freelance-hunter.onrender.com/run/scheduled")
           STATUS_TOKEN=$(get_oidc_token "https://job-freelance-hunter.onrender.com/run/scheduled/status")
           test -n "$TRIGGER_TOKEN" && test -n "$STATUS_TOKEN"
           echo "::add-mask::$TRIGGER_TOKEN"
           echo "::add-mask::$STATUS_TOKEN"
-          echo "trigger_token=$TRIGGER_TOKEN" >> "$GITHUB_OUTPUT"
-          echo "status_token=$STATUS_TOKEN" >> "$GITHUB_OUTPUT"
 
-      - name: Enqueue and repeatedly wake the durable worker
-        id: enqueue
-        shell: bash
-        env:
-          TRIGGER_TOKEN: ${{ steps.tokens.outputs.trigger_token }}
-        run: |
           RESPONSE=$(curl --fail-with-body --silent --show-error \
             --retry 3 --retry-delay 10 \
             -X POST -H "Authorization: Bearer $TRIGGER_TOKEN" \
@@ -54,16 +46,8 @@ jobs:
           echo "$RESPONSE"
           TASK_ID=$(printf '%s' "$RESPONSE" | python -c 'import json,sys; print(json.load(sys.stdin)["task_id"])')
           test -n "$TASK_ID" || { echo "Scheduler did not return a task ID"; exit 1; }
-          echo "task_id=$TASK_ID" >> "$GITHUB_OUTPUT"
-
-      - name: Wait for durable completion and Telegram confirmation
-        shell: bash
-        env:
-          TRIGGER_TOKEN: ${{ steps.tokens.outputs.trigger_token }}
-          STATUS_TOKEN: ${{ steps.tokens.outputs.status_token }}
-          TASK_ID: ${{ steps.enqueue.outputs.task_id }}
-        run: |
           STATUS_URL="https://job-freelance-hunter.onrender.com/run/scheduled/status/$TASK_ID"
+
           for attempt in $(seq 1 40); do
             # Repeated idempotent POSTs wake the worker after Render free-tier
             # spin-down/restarts; the durable task ID prevents duplicate runs.
