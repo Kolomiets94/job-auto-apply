@@ -297,3 +297,26 @@ def test_run_rechecks_explicit_salary_after_enrichment(monkeypatch):
     assert report["stats"]["drafted"] == 0
     assert report["stats"]["submitted"] == 0
     dispatch.assert_not_called()
+
+
+
+def test_run_enriches_only_fresh_collected_leads_with_a_hard_batch_limit(monkeypatch):
+    leads = [
+        {"source": "hh", "title": f"Junior React {i}", "url": f"https://hh.ru/vacancy/{i}"}
+        for i in range(5)
+    ]
+    monkeypatch.setenv("DRY_RUN", "1")
+    monkeypatch.setenv("ENRICH_MAX_PER_RUN", "2")
+    monkeypatch.setenv("ENRICH_WORKERS", "1")
+    monkeypatch.setattr(worker, "JOB_COLLECTORS", ())
+    monkeypatch.setattr(worker, "rank_leads", side_effect=lambda items: [])
+    monkeypatch.setattr(worker, "apply_resume_matching", side_effect=lambda items: items)
+    with patch.object(worker, "collect_all", return_value=leads), \
+         patch.object(worker, "collect_freelance_all", return_value=[]), \
+         patch.object(worker, "queued_leads", side_effect=AssertionError("historical queue must not be enriched")), \
+         patch("lead_enrichment.enrich_lead", side_effect=lambda item: item) as enrich, \
+         patch.object(worker, "enqueue_many"), \
+         patch.object(worker, "queued_leads", side_effect=AssertionError("queue access is forbidden")):
+        report = worker.run()
+    assert enrich.call_count == 2
+    assert report["stats"]["enrichment_skipped_by_limit"] == 3
