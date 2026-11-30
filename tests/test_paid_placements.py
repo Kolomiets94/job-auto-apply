@@ -24,7 +24,7 @@ class PaidPlacementTests(unittest.TestCase):
         self.assertFalse(rank_lead({"source": "remotive", "title": "Paid Frontend Internship",
                                    "location": "Worldwide", "description": "React"})["eligible"])
         self.assertFalse(rank_lead({"source": "hh", "title": "Junior React",
-                                    "salary": {"from": 15000, "currency": "RUB"}})["eligible"])
+                                    "salary": {"from": 15000, "to": 50000, "currency": "RUB"}})["eligible"])
 
     def test_other_requirements_still_apply(self):
         base = {"source": "hh", "title": "Paid Frontend Intern", "description": "React"}
