@@ -313,10 +313,15 @@ def test_run_enriches_only_fresh_collected_leads_with_a_hard_batch_limit(monkeyp
     monkeypatch.setattr(worker, "apply_resume_matching", side_effect=lambda items: items)
     with patch.object(worker, "collect_all", return_value=leads), \
          patch.object(worker, "collect_freelance_all", return_value=[]), \
-         patch.object(worker, "queued_leads", side_effect=AssertionError("historical queue must not be enriched")), \
+         patch.object(worker, "queued_leads", side_effect=AssertionError("historical queue must not be accessed")), \
          patch("lead_enrichment.enrich_lead", side_effect=lambda item: item) as enrich, \
          patch.object(worker, "enqueue_many"), \
-         patch.object(worker, "queued_leads", side_effect=AssertionError("queue access is forbidden")):
+         patch.object(worker, "send_message", return_value={"status": "SENT"}), \
+         patch.object(worker, "send_notification", return_value={"status": "SENT"}), \
+         patch.object(worker, "dispatch") as dispatch:
         report = worker.run()
     assert enrich.call_count == 2
     assert report["stats"]["enrichment_skipped_by_limit"] == 3
+    assert report["stats"]["backlog_rechecked"] == 0
+    assert report["stats"]["drafted"] == 0
+    dispatch.assert_not_called()
