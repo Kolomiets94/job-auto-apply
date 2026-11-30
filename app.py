@@ -278,6 +278,37 @@ def run_hunter():
     return jsonify(run_worker())
 
 
+@app.post("/run/scheduled/external")
+def run_scheduled_external():
+    """Idempotent draft-only trigger for a separately configured free cron provider."""
+    expected = os.getenv("HUNTER_EXTERNAL_SCHEDULER_TOKEN", "").strip()
+    provided = request.headers.get("X-Hunter-Scheduler-Key", "").strip()
+    if not expected or len(expected) < 32 or not hmac.compare_digest(provided, expected):
+        return jsonify({"error": "unauthorized"}), 401
+    if os.getenv("DRY_RUN", "").strip().lower() not in ("1", "true", "yes"):
+        return jsonify({"error": "draft_mode_required"}), 409
+    if not os.getenv("DATABASE_URL", "").strip():
+        return jsonify({"error": "persistent_database_required"}), 503
+    if os.getenv("HUNTER_SCHEDULED_QUEUE_ENABLED", "").strip().lower() not in ("1", "true", "yes"):
+        return jsonify({"error": "scheduled_queue_required"}), 503
+
+    slot = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H")
+    try:
+        from scheduled_tasks import enqueue_scheduled_task
+        from scheduled_worker import start_one_task
+        inserted = enqueue_scheduled_task(
+            slot, {"event_name": "external-cron", "source": "independent-trigger"}
+        )
+        # Even an idempotent duplicate request wakes a pending/expired task.
+        start_one_task(run_worker)
+    except Exception:
+        app.logger.exception("External scheduled trigger could not enqueue or wake worker")
+        return jsonify({"error": "schedule_queue_unavailable"}), 503
+    status = "queued" if inserted else "already_queued"
+    print("[scheduled-external] persisted task", slot, status, flush=True)
+    return jsonify({"status": status, "task_id": slot}), 202 if inserted else 200
+
+
 @app.post("/run/scheduled")
 def run_scheduled():
     """A fast, idempotent trigger for a free external HTTP scheduler.
