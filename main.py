@@ -77,12 +77,14 @@ def salary_ok(v):
         return True
     minimum = int(os.getenv("HH_MIN_SALARY_RUB", "60000"))
     maximum = int(os.getenv("HH_MAX_SALARY_RUB", "80000"))
-    if isinstance(salary_from, (int, float)):
-        if salary_from < minimum or salary_from > maximum:
-            return False
-    if isinstance(salary_to, (int, float)):
-        if salary_to < minimum or salary_to > maximum:
-            return False
+    # Keep a vacancy when at least one stated salary boundary is inside
+    # the configured working band. A second boundary may fall outside it.
+    stated_bounds = [
+        value for value in (salary_from, salary_to)
+        if isinstance(value, (int, float))
+    ]
+    if stated_bounds and not any(minimum <= value <= maximum for value in stated_bounds):
+        return False
     return True
 
 
