@@ -1,9 +1,9 @@
-name: Job hunter — reports at 08:00, 10:00, 12:00, 14:00, 16:00 Yekaterinburg
+name: Job hunter — reports at 08:17, 10:17, 12:17, 14:17, 16:17 Yekaterinburg
 
 on:
   schedule:
-    # Yekaterinburg is UTC+5: 03, 05, 07, 09, 11 UTC = 08, 10, 12, 14, 16 local.
-    - cron: "0 3,5,7,9,11 * * *"
+    # Yekaterinburg is UTC+5. Run away from the top of the hour to reduce schedule congestion.
+    - cron: "17 3,5,7,9,11 * * *"
   workflow_dispatch:
 
 permissions:
