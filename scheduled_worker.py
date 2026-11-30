@@ -50,9 +50,20 @@ def process_one(worker_id, run_worker):
         # Scheduled runs are intentionally draft-only. Fail closed if misconfigured.
         if os.getenv("DRY_RUN", "").strip().lower() not in ("1", "true", "yes"):
             raise RuntimeError("scheduled worker requires DRY_RUN=1")
-        run_worker()
+
+        report = run_worker()
+        delivery = report.get("summary_delivery") if isinstance(report, dict) else None
+        if not isinstance(delivery, dict) or delivery.get("status") != "SENT":
+            reason = delivery.get("reason", "telegram_delivery_not_confirmed") if isinstance(delivery, dict) else "telegram_delivery_not_confirmed"
+            raise RuntimeError(f"scheduled run did not confirm Telegram summary delivery: {reason}")
+
         if not lost_lease.is_set():
             finish_scheduled_task(task["id"], worker_id)
+            print(
+                "[scheduled-worker] completed with Telegram confirmation",
+                {"task_id": task["id"], "telegram_parts": delivery.get("parts", 0)},
+                flush=True,
+            )
     except Exception as exc:
         if not lost_lease.is_set():
             fail_scheduled_task(task["id"], worker_id, exc)
