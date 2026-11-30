@@ -90,9 +90,16 @@ def salary_decision(lead):
     monthly_low = low * factor if low is not None else float("-inf")
     monthly_high = high * factor if high is not None else float("inf")
     if monthly_low > monthly_high: monthly_low, monthly_high = monthly_high, monthly_low
+    if placement:
+        # Internships have a 20,000 RUB minimum and no upper salary cap.
+        # An explicitly stated starting amount below the floor is rejected;
+        # an interval whose lower bound is unknown needs manual review.
+        if monthly_high < floor:
+            return "rejected"
+        if monthly_low < floor:
+            return "manual_review"
+        return "eligible"
+
     if monthly_high < floor or monthly_low > ceiling: return "rejected"
-    # A placement with a stated starting salary below 20,000 RUB is not acceptable,
-    # even if the upper bound is omitted or the interval otherwise overlaps.
-    if placement and low is not None and monthly_low < floor: return "rejected"
     if monthly_low < floor or monthly_high > ceiling: return "manual_review"
     return "eligible"
