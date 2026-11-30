@@ -64,7 +64,7 @@ def _authorized():
     return bool(expected) and hmac.compare_digest(provided, "Bearer " + expected)
 
 
-def _scheduler_claims():
+def _scheduler_claims(audience="https://job-freelance-hunter.onrender.com/run/scheduled"):
     """Return verified GitHub Actions OIDC claims for this repository/workflow."""
     provided = request.headers.get("Authorization", "")
     if not provided.startswith("Bearer "):
@@ -81,7 +81,7 @@ def _scheduler_claims():
             token,
             signing_key,
             algorithms=["RS256"],
-            audience="https://job-freelance-hunter.onrender.com/run/scheduled",
+            audience=audience,
             issuer="https://token.actions.githubusercontent.com",
         )
         valid = (
@@ -374,6 +374,41 @@ def run_scheduled():
     if run_id:
         response["run_id"] = run_id
     return jsonify(response), 202
+
+@app.get("/run/scheduled/status/<task_id>")
+def scheduled_run_status():
+    """Return one task's durable state to the same verified GitHub workflow."""
+    claims = _scheduler_claims(
+        audience="https://job-freelance-hunter.onrender.com/run/scheduled/status"
+    )
+    if not claims:
+        return jsonify({"error": "unauthorized"}), 401
+    if not re.fullmatch(r"(?:\\d{4}-\\d{2}-\\d{2}T\\d{2}|manual:\\d+:\\d+)", task_id):
+        return jsonify({"error": "invalid_task_id"}), 400
+    try:
+        from scheduled_tasks import scheduled_task_status
+        task = scheduled_task_status(task_id)
+        if not task:
+            return jsonify({"task_id": task_id, "status": "not_found"}), 404
+        error = str(task.get("last_error") or "")
+        error = re.sub(r"(?i)\\bBearer\\s+\\S+", "Bearer [redacted]", error)
+        error = re.sub(
+            r"(?i)\\b(password|secret|token|api[_-]?key|authorization)\\b\\s*[:=]\\s*([^\\s,;]+)",
+            r"\\1=[redacted]", error,
+        )
+        error = re.sub(r"https?://\\S+", "[url]", error)
+        return jsonify({
+            "task_id": task["id"],
+            "status": task["status"],
+            "attempts": task["attempts"],
+            "updated_at": task["updated_at"],
+            "last_error": error[:160] if error else None,
+            "telegram_confirmed": task["status"] == "completed",
+        })
+    except Exception:
+        app.logger.warning("Scheduled task status unavailable", exc_info=True)
+        return jsonify({"error": "scheduled_status_unavailable"}), 503
+
 
 @app.get("/health/resume/status")
 def public_resume_status():
