@@ -278,6 +278,49 @@ def run_hunter():
     return jsonify(run_worker())
 
 
+@app.get("/run/scheduled/external/health")
+def external_scheduler_health():
+    """Monitor the most recent expected run without exposing queue internals."""
+    expected = os.getenv("HUNTER_EXTERNAL_SCHEDULER_TOKEN", "").strip()
+    provided = request.headers.get("X-Hunter-Scheduler-Key", "").strip()
+    if not expected or len(expected) < 32 or not hmac.compare_digest(provided, expected):
+        return jsonify({"error": "unauthorized"}), 401
+    try:
+        from datetime import timedelta
+        from scheduled_tasks import scheduled_task_status
+        now = datetime.now(timezone.utc)
+        candidates = []
+        for days_back in (0, 1):
+            day = now.date() - timedelta(days=days_back)
+            for hour in (3, 5, 7, 9, 11):
+                scheduled = datetime(day.year, day.month, day.day, hour, 25, tzinfo=timezone.utc)
+                if scheduled <= now:
+                    candidates.append(scheduled)
+        if not candidates:
+            return jsonify({"status": "waiting_for_first_daily_run"}), 200
+        expected_at = max(candidates)
+        task_id = expected_at.strftime("%Y-%m-%dT%H")
+        age_seconds = int((now - expected_at).total_seconds())
+        task = scheduled_task_status(task_id)
+        if not task:
+            state = "missing"
+            status_code = 200 if age_seconds <= 45 * 60 else 503
+        else:
+            state = task["status"]
+            status_code = 200
+            if state == "failed" or (state in ("pending", "running") and age_seconds > 45 * 60):
+                status_code = 503
+        return jsonify({
+            "status": state,
+            "task_id": task_id,
+            "age_seconds": age_seconds,
+            "telegram_confirmed": bool(task and state == "completed"),
+        }), status_code
+    except Exception:
+        app.logger.warning("External scheduler health check unavailable", exc_info=True)
+        return jsonify({"error": "scheduler_health_unavailable"}), 503
+
+
 @app.post("/run/scheduled/external")
 def run_scheduled_external():
     """Idempotent draft-only trigger for a separately configured free cron provider."""
