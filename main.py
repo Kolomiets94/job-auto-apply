@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 import requests
 from freelance_sources import collect_freelance
 from entry_level import is_placement, placement_is_paid
+from salary_policy import salary_decision
 
 HH_RSS_URL="https://hh.ru/search/vacancy/rss"
 QUERIES=[
