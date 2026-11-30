@@ -383,7 +383,7 @@ def scheduled_run_status(task_id):
     )
     if not claims:
         return jsonify({"error": "unauthorized"}), 401
-    if not re.fullmatch(r"(?:\\d{4}-\\d{2}-\\d{2}T\\d{2}|manual:\\d+:\\d+)", task_id):
+    if not re.fullmatch(r"(?:\d{4}-\d{2}-\d{2}T\d{2}|manual:\d+:\d+)", task_id):
         return jsonify({"error": "invalid_task_id"}), 400
     try:
         from scheduled_tasks import scheduled_task_status
@@ -391,12 +391,12 @@ def scheduled_run_status(task_id):
         if not task:
             return jsonify({"task_id": task_id, "status": "not_found"}), 404
         error = str(task.get("last_error") or "")
-        error = re.sub(r"(?i)\\bBearer\\s+\\S+", "Bearer [redacted]", error)
+        error = re.sub(r"(?i)\bBearer\s+\S+", "Bearer [redacted]", error)
         error = re.sub(
-            r"(?i)\\b(password|secret|token|api[_-]?key|authorization)\\b\\s*[:=]\\s*([^\\s,;]+)",
+            r"(?i)\b(password|secret|token|api[_-]?key|authorization)\b\s*[:=]\s*([^\s,;]+)",
             r"\\1=[redacted]", error,
         )
-        error = re.sub(r"https?://\\S+", "[url]", error)
+        error = re.sub(r"https?://\S+", "[url]", error)
         return jsonify({
             "task_id": task["id"],
             "status": task["status"],
