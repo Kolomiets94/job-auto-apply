@@ -1,9 +1,9 @@
 """Conservative monthly salary policy for employment vacancies."""
 import re
 
-# The user's working salary band applies uniformly to regular roles and paid placements.
+# Regular roles use 60–80k RUB; paid internships start at 20k RUB.
 REGULAR_MIN_RUB = 60_000
-PLACEMENT_MIN_RUB = 60_000
+PLACEMENT_MIN_RUB = 20_000
 REGULAR_MAX_RUB = 80_000
 PLACEMENT_MAX_RUB = 80_000
 _UNPAID = re.compile(r"\bunpaid\b|\bnon[- ]paid\b|\bwithout (?:pay|compensation)\b|неоплачиваем\w*|без\s+оплаты|оплата\s+не\s+предусмотрена|не\s+оплачива", re.I)
@@ -40,7 +40,7 @@ def salary_decision(lead):
     """Return eligible, rejected, or manual_review for a job's salary.
 
     Explicit salary intervals are accepted when they overlap the configured
-    60,000–80,000 RUB monthly working band. Missing interval endpoints are
+    60,000–80,000 RUB monthly band for regular roles and 20,000–80,000 RUB for placements. Missing interval endpoints are
     treated as unbounded; wholly out-of-band intervals are rejected.
     Unknown salary remains permissive for placements and manual-review for
     regular vacancies.
@@ -91,7 +91,7 @@ def salary_decision(lead):
     monthly_high = high * factor if high is not None else float("inf")
     if monthly_low > monthly_high: monthly_low, monthly_high = monthly_high, monthly_low
     if monthly_high < floor or monthly_low > ceiling: return "rejected"
-    # A placement with a stated starting salary below the floor is not acceptable,
+    # A placement with a stated starting salary below 20,000 RUB is not acceptable,
     # even if the upper bound is omitted or the interval otherwise overlaps.
     if placement and low is not None and monthly_low < floor: return "rejected"
     if monthly_low < floor or monthly_high > ceiling: return "manual_review"
