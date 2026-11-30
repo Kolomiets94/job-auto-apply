@@ -174,3 +174,32 @@ def test_external_scheduler_health_alerts_on_stale_missing_run(monkeypatch):
     )
     assert response.status_code == 503
     assert response.json["status"] == "missing"
+
+
+def test_scheduler_oidc_allows_only_the_two_intended_workflows():
+    hourly = {
+        "repository": "Kolomiets94/job-auto-apply",
+        "ref": "refs/heads/main",
+        "workflow_ref": "Kolomiets94/job-auto-apply/.github/workflows/hourly-job-hunter.yml@refs/heads/main",
+        "event_name": "schedule",
+    }
+    manual = {
+        **hourly,
+        "workflow_ref": "Kolomiets94/job-auto-apply/.github/workflows/run-hunter.yml@refs/heads/main",
+        "event_name": "workflow_dispatch",
+    }
+    assert service._scheduler_workflow_allowed(hourly)
+    assert service._scheduler_workflow_allowed(manual)
+
+
+def test_scheduler_oidc_rejects_untrusted_workflow_or_event():
+    claims = {
+        "repository": "Kolomiets94/job-auto-apply",
+        "ref": "refs/heads/main",
+        "workflow_ref": "Kolomiets94/job-auto-apply/.github/workflows/unknown.yml@refs/heads/main",
+        "event_name": "workflow_dispatch",
+    }
+    assert not service._scheduler_workflow_allowed(claims)
+    claims["workflow_ref"] = "Kolomiets94/job-auto-apply/.github/workflows/run-hunter.yml@refs/heads/main"
+    claims["event_name"] = "pull_request"
+    assert not service._scheduler_workflow_allowed(claims)
