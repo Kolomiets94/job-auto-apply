@@ -273,7 +273,7 @@ def test_run_rechecks_explicit_salary_after_enrichment(monkeypatch):
     }
     enriched = {
         **lead,
-        "salary": {"from": 40000, "to": None, "currency": "RUR"},
+        "salary": {"from": 40000, "to": 50000, "currency": "RUR"},
     }
     monkeypatch.setenv("DRY_RUN", "1")
     monkeypatch.setenv("HH_MIN_SALARY_RUB", "60000")
