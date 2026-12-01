@@ -8,3 +8,4 @@ playwright==1.55.0
 
 psycopg[binary]==3.2.10
 cryptography==46.0.3
+PyJWT[crypto]==2.10.1
