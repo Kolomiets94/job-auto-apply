@@ -929,22 +929,30 @@ def run():
     summary_message = (
         "Job Auto Apply — сводка\n"
         f"Найдено объявлений: {stats['found']}\n"
-        f"Подходящих после фильтров: {stats['ranked']}\n"
+        f"Подходящих вакансий после фильтров: {stats['job_ranked']}\n"
+        f"Подходящих фриланс-проектов (резерв): {stats['freelance_ranked']}\n"
+        f"Доступно каналов автоотклика: {stats['job_actionable'] if stats['job_ranked'] else stats['freelance_actionable']}\n"
         f"Отправлено откликов: {stats['submitted']}\n"
         f"Подготовлено черновиков: {stats['drafted']}\n"
         f"Требуется ваше участие: {stats['needs_human'] + stats['needs_confirmation']}\n"
         f"Пропущено: {stats['skipped'] + stats['duplicate_skipped'] + stats['daily_limit_skipped'] + stats['hourly_limit_skipped']}\n"
         f"Ошибок: {stats['failed']}\n"
-        "Приоритет: вакансии. Фриланс — только если подходящих вакансий нет."
+        "Приоритет: вакансии. Фриланс ищется только при отсутствии подходящих вакансий."
     )
     if ranked_jobs:
         summary_message += "\n\nПодходящие вакансии:"
         for lead in ranked_jobs[:5]:
             summary_message += f"\n- {str(lead.get('title') or 'Вакансия')[:90]} [{lead.get('source') or '?'}]\n{lead.get('url') or ''}"
+        if not stats['job_actionable']:
+            summary_message += "\nАвтоотклик для этих вакансий не настроен: доступный канал подачи не найден. Вакансии приведены для ручного просмотра."
     elif freelance_review:
-        summary_message += "\n\nФриланс — резервный вариант:"
+        summary_message += "\n\nФриланс — резервный вариант (это проекты, не вакансии):"
         for lead in freelance_review[:5]:
             summary_message += f"\n- {str(lead.get('title') or 'Заказ')[:90]} [{lead.get('source') or '?'}]\n{lead.get('url') or ''}"
+        if not stats['freelance_actionable']:
+            summary_message += "\nАвтоматическая подача ставок для этих источников не поддерживается или не настроена. Ссылки — для ручного просмотра; отклики не отправлены."
+    elif not ranked_jobs:
+        summary_message += "\n\nПодходящих вакансий и резервных фриланс-проектов в этом запуске нет."
     try:
         summary_delivery = send_message(summary_message)
     except Exception as exc:
