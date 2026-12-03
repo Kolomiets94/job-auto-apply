@@ -62,3 +62,13 @@ def test_workflow_id_is_required(monkeypatch):
     client = BrowserActClient("test-key", session=FakeSession())
     with pytest.raises(BrowserActError, match="BROWSERACT_WORKFLOW_ID"):
         client.run_task()
+
+
+def test_wait_for_task_returns_when_human_interaction_pauses_workflow():
+    client = BrowserActClient("test-key", session=FakeSession())
+    client.get_task = lambda task_id: {"id": task_id, "status": "paused"}
+
+    result = client.wait_for_task("task-paused", poll_interval=0.01, timeout=1)
+
+    assert result["status"] == "paused"
+    assert result["id"] == "task-paused"
