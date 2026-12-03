@@ -217,8 +217,7 @@ def pause_action_flow(user_id: str, slug: str, action_key: str) -> None:
     record = get_flow_record(user_id, slug, action_key)
     if not record:
         return
-    token = _automation_token(user_id)
-    _flow_api(token, "PUT", f"/embed/updatestatus/{record['script_id']}?status=2")
+    set_flow_status(user_id, record["script_id"], 2)
     _db_execute(
         "UPDATE viasocket_flows SET status=?,updated_at=? WHERE user_id=? AND app_slug=? AND action_key=?",
         ("paused", datetime.now(timezone.utc).isoformat(), user_id, slug, action_key),
