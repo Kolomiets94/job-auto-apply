@@ -474,18 +474,28 @@ def _start_gmail_reply_monitor():
     from telegram_notifier import is_configured as telegram_is_configured
 
     gmail_ready = gmail_is_configured()
+    viasocket_gmail_enabled = os.getenv("VIASOCKET_GMAIL_SEARCH_ENABLED", "0").strip() == "1"
+    if not gmail_ready and viasocket_gmail_enabled:
+        try:
+            from viasocket_http import OWNER_USER_ID, get_connection, is_configured as viasocket_configured
+            gmail_ready = bool(viasocket_configured() and get_connection(OWNER_USER_ID, "gmail"))
+        except Exception:
+            gmail_ready = False
     telegram_ready = telegram_is_configured()
     print(
-        "[integrations] gmail_api_configured=%s telegram_configured=%s"
-        % (gmail_ready, telegram_ready),
+        "[integrations] gmail_api_configured=%s viasocket_gmail_enabled=%s telegram_configured=%s"
+        % (gmail_is_configured(), viasocket_gmail_enabled, telegram_ready),
         flush=True,
     )
     if not gmail_ready:
-        print(
-            "[gmail-replies] monitor disabled: missing Gmail settings: %s"
-            % ", ".join(gmail_missing_config()),
-            flush=True,
-        )
+        if viasocket_gmail_enabled:
+            print("[gmail-replies] monitor disabled: viaSocket Gmail connection is missing", flush=True)
+        else:
+            print(
+                "[gmail-replies] monitor disabled: missing Gmail settings: %s"
+                % ", ".join(gmail_missing_config()),
+                flush=True,
+            )
     if not telegram_ready:
         print(
             "[gmail-replies] monitor disabled: Telegram bot token or chat ID is missing",
