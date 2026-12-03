@@ -5,7 +5,7 @@ Backend: Python/Flask. Use viaSocket's documented HTTP API port; do not add the 
 
 ## Scope and guardrails
 
-- Keep the existing vacancy search, ranking, HH Playwright application, approval gate, queue/history, direct outreach, SMTP fallback, and Telegram inbound webhook.
+- Keep the existing vacancy search, ranking, HH Playwright application, approval gate, queue/history, direct outreach, the existing Gmail API sender path, and Telegram inbound webhook.
 - Add a protected integrations page so the owner can connect Gmail and Telegram to viaSocket.
 - Use one viaSocket webhook-triggered flow per fixed action, because the action is known before each run. Keep each flow's `script_id` and webhook URL server-side, scoped to the stable internal owner id.
 - Do not add a Telegram trigger/subscription: the current Telegram webhook remains the sole inbound webhook.
@@ -32,7 +32,7 @@ Backend: Python/Flask. Use viaSocket's documented HTTP API port; do not add the 
 
 Intentionally omitted for Gmail: `cc`, `bcc`, `fromName`, `replyTo`, `attachments`, `labelIds`, manual-search fields, and response-field selection unless a later tested requirement needs them. Never invent a sender address or a Gmail option id.
 
-Execution: one webhook-triggered viaSocket flow for search and one for send. The product posts per-run input to the flow's viaSocket run URL. The send flow is called only from the existing approved outreach path; test it against the owner's own mailbox first. Keep SMTP as fallback until the Gmail flow has passed a real test.
+Execution: one webhook-triggered viaSocket flow for search and one for send. The product posts per-run input to the flow's viaSocket run URL. The send flow is called only from the existing approved outreach path; test it against the owner's own mailbox first. Keep the existing Gmail API sender path as fallback until the Gmail flow has passed a real test.
 
 ### Telegram — `telegram`
 
