@@ -602,6 +602,10 @@ def _viasocket_owner_authorized():
     username = os.getenv("DASHBOARD_USER", "candidate").strip()
     provided_user = auth.username if auth and auth.username else ""
     provided_password = auth.password if auth and auth.password else ""
+    origin = request.headers.get("Origin", "").rstrip("/")
+    expected_origin = request.host_url.rstrip("/")
+    if request.method not in ("GET", "HEAD") and origin and not hmac.compare_digest(origin, expected_origin):
+        return False
     return bool(expected) and hmac.compare_digest(provided_user, username) and hmac.compare_digest(provided_password, expected)
 
 
