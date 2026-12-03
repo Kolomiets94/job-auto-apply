@@ -126,7 +126,7 @@ class BrowserActClient:
         poll_interval: float = 3,
         timeout: float = 300,
     ) -> dict[str, Any]:
-        """Poll a task until it finishes or the caller's timeout expires."""
+        """Poll until completion, failure, cancellation, or a human-interaction pause."""
         if poll_interval <= 0 or timeout <= 0:
             raise ValueError("poll_interval and timeout must be positive")
         deadline = time.monotonic() + timeout
