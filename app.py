@@ -344,6 +344,7 @@ h1{font-size:1.35rem;margin:.2rem 0}.muted{opacity:.72;font-size:.9rem}
 a{color:LinkText;overflow-wrap:anywhere}.line{margin:6px 0}
 </style></head><body>
 <h1>Job Auto Apply</h1>
+<div class="line"><a href="/integrations">Подключения Gmail и Telegram</a></div>
 <div class="muted">Последние {{ items|length }} записей · только просмотр, без отправки откликов</div>
 <div class="stats">{% for state,count in counts.items() %}
 <div class="stat"><b>{{ count }}</b><div class="muted">{{ state }}</div></div>
