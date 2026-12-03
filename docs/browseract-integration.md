@@ -28,7 +28,7 @@ task = client.run_task(
     input_parameters=[
         {"name": "job_url", "value": "https://example.com/jobs/123"}
     ],
-    save_browser_data=True,
+    save_browser_data=False,
 )
 result = client.wait_for_task(task["id"], timeout=300)
 print(result.get("status"))
@@ -78,3 +78,27 @@ unknown employer questions remain human-review steps.
 Before enabling in production, verify the workflow's exact input parameter name
 and output format in BrowserAct. The integration cannot be live-tested without
 a valid API key and a published workflow ID.
+
+
+## Current scope and next rollout phase
+
+The current worker hook is a **read-only review stage**, not a general job
+discovery crawler. It receives URLs already collected by the existing sources.
+It does not yet search arbitrary job boards, normalize new listings, or fill and
+submit application forms.
+
+The workflow result is read from BrowserAct's `output.string` field; attached
+files are retained separately as `output_files`. A task that enters a paused
+state is returned to the worker as a human-interaction state rather than being
+polled until timeout.
+
+Recommended rollout:
+1. Validate the read-only workflow on a small set of public vacancy URLs.
+2. Add source-specific discovery workflows only for sites whose terms and
+   technical access permit it; normalize their results into the existing lead
+   schema and run the existing deduplication/ranking pipeline.
+3. Treat application-form filling as a separate feature, initially draft-only.
+   Require explicit human confirmation for MFA, CAPTCHA, identity checks, and
+   employer-specific questions.
+4. Only after duplicate protection, rate limits, audit logging, and end-to-end
+   tests pass should any live submission path be enabled.
