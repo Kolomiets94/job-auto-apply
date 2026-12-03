@@ -69,7 +69,7 @@ def discover_with_browseract(queries: list[tuple[str, str]]) -> list[dict[str, A
         workflow_id = os.getenv("BROWSERACT_DISCOVERY_WORKFLOW_ID", "").strip()
         if not workflow_id:
             raise BrowserActError("BROWSERACT_DISCOVERY_WORKFLOW_ID is not configured")
-        max_queries = max(1, min(int(os.getenv("BROWSERACT_DISCOVERY_MAX_QUERIES", "3")), 5))
+        max_queries = max(1, min(int(os.getenv("BROWSERACT_DISCOVERY_MAX_QUERIES", "5")), 5))
         timeout = max(10, min(int(os.getenv("BROWSERACT_TASK_TIMEOUT", "180")), 600))
     except (BrowserActError, ValueError) as exc:
         print(f"[browseract-discovery] skipped: {type(exc).__name__}", flush=True)
