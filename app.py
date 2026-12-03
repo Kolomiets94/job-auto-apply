@@ -668,6 +668,7 @@ async function loadSender(){
 }
 async function refresh(){
   try{
+    await api('/api/viasocket/verify');
     const [auth,items]=await Promise.all([api('/api/viasocket/token?apps=gmail,telegram'),api('/api/viasocket/connections')]);
     token=auth.token;serviceIds=auth.serviceIds;connections=items.connections||{};
     try{await api('/api/viasocket/setup',{method:'POST',body:'{}'});}catch(e){say('Подключения сохранены; настройка сценариев ожидает завершения: '+e.message,'error');}
@@ -712,6 +713,22 @@ refresh().catch(e=>say('Не удалось загрузить подключе�
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
     return response
+
+
+@app.get("/api/viasocket/verify")
+def viasocket_verify_product_keys():
+    if not _viasocket_owner_authorized():
+        return jsonify({"error": "unauthorized"}), 401
+    from viasocket_http import list_connections, is_configured
+    if not is_configured():
+        return jsonify({"error": "viasocket_not_configured"}), 503
+    try:
+        # Official setup smoke test: verify the embed secret and ids before showing Connect controls.
+        connections = list_connections("apps-api-test-user")
+        return jsonify({"status": "ok", "test_user_connections": len(connections)}), 200
+    except Exception as exc:
+        app.logger.warning("viaSocket product-key verification failed: %s", type(exc).__name__)
+        return jsonify({"error": "viasocket_credentials_invalid_or_host_blocked"}), 502
 
 
 @app.get("/api/viasocket/token")
