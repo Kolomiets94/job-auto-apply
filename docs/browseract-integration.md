@@ -110,7 +110,7 @@ An additional optional discovery stage calls a separate published, read-only Bro
 
 - BROWSERACT_DISCOVERY_ENABLED=1
 - BROWSERACT_DISCOVERY_WORKFLOW_ID — published workflow accepting an input named search_query.
-- BROWSERACT_DISCOVERY_MAX_QUERIES=3 — queries per worker run (hard-capped at 5).
+- BROWSERACT_DISCOVERY_MAX_QUERIES=5 — queries per worker run (hard-capped at 5).
 - Reuse BROWSERACT_API_KEY and BROWSERACT_TASK_TIMEOUT from the review stage.
 
 The workflow should search public vacancy pages and return JSON in output.string, either as an array or as an object containing a jobs, vacancies, or results array. Each job must contain title (or name) and an absolute HTTP(S) url; optional fields include description, company, location, work_mode, salary, experience, and published_at. The adapter normalizes results into the existing lead format, then normal deduplication, freshness checks, resume matching, eligibility, and ranking run unchanged. Missing or invalid output is ignored safely.
