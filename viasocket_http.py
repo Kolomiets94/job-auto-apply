@@ -254,3 +254,27 @@ def list_options(user_id: str, slug: str, action_key: str, auth_id: str,
          **({"version": version} if version else {})},
     )
     return data if isinstance(data, dict) else {"options": []}
+
+
+def revoke_connection(user_id: str, auth_id: str) -> None:
+    _request("DELETE", f"/embed/authentications/revoke/{quote(auth_id, safe='')}", user_id)
+
+
+def set_flow_status(user_id: str, script_id: str, status: int) -> None:
+    if status not in (0, 1, 2):
+        raise ValueError("Invalid flow status")
+    _request("PUT", f"/embed/updatestatus/{quote(script_id, safe='')}?status={status}", user_id)
+
+
+def send_telegram_notification(text: str) -> dict:
+    connection = get_connection(OWNER_USER_ID, "telegram")
+    chat_id = get_setting(OWNER_USER_ID, "telegram_test_chat_id")
+    if not connection or not chat_id:
+        raise ViaSocketError("Telegram viaSocket connection or test chat is not configured")
+    result = run_action(
+        connection["script_id"],
+        "Send_Message",
+        {"chat": chat_id, "message_type": "text", "text_message": {"text": str(text)[:3900]}},
+        "v33",
+    )
+    return {"status": "SENT", "result": result}
