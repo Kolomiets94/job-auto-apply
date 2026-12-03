@@ -29,14 +29,24 @@ def _send_email(lead, proposal):
     if os.getenv("AUTO_SEND_EMAIL", "0") != "1":
         return {"status": "SHORTLISTED", "reason": "email_send_disabled"}
 
-    from gmail_api import is_configured, send_message
-    if not is_configured():
-        return {"status": "SHORTLISTED", "reason": "gmail_api_not_configured"}
     prefix = "Application" if lead.get("language") == "en" else "Отклик"
     subject = f"{prefix}: {lead.get('title', 'проект')}"
     body = proposal + "\n\nGitHub: https://github.com/Kolomiets94\n" + str(lead.get("url") or "")
     if not application_time_allowed():
         return {"status": "SKIPPED", "reason": "outside_application_hours"}
+
+    if os.getenv("VIASOCKET_EMAIL_ENABLED", "0").strip() == "1":
+        try:
+            from viasocket_automations import send_viasocket_email
+            send_viasocket_email(str(email), subject, body)
+        except Exception as exc:
+            # Do not retry through a second provider after an uncertain send result.
+            return {"status": "FAILED", "reason": "viasocket_email_" + type(exc).__name__}
+        return {"status": "SUBMITTED", "reason": "email_sent_via_viasocket"}
+
+    from gmail_api import is_configured, send_message
+    if not is_configured():
+        return {"status": "SHORTLISTED", "reason": "gmail_api_not_configured"}
     try:
         send_message(str(email), subject, body)
     except Exception as exc:
