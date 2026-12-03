@@ -73,3 +73,43 @@ Execution: one webhook-triggered viaSocket flow for outbound messages.
 - No new Telegram trigger/webhook.
 - No viaSocket cron migration or duplicate scheduler.
 - No production employer email test.
+
+
+## Implementation notes — 2026-12-03
+
+The approved plan is implemented in the repository as a first pass:
+
+- `viasocket_http.py`: Python HTTP port of the official Apps API module; short-lived browser embed tokens, connection verification, options lookup, connection lifecycle and server-side persistent records.
+- `viasocket_automations.py`: per-user webhook flows for the fixed actions. Each flow validates `X-Flow-Key`; script ids and webhook URLs remain in the database. Newly created flows are paused until a test run.
+- `app.py`: Basic-Auth-protected `/integrations` page and endpoints for Connect, reconnect, disconnect, Gmail sender selection, and test runs.
+- `telegram_notifier.py`: optional viaSocket outbound path behind `VIASOCKET_TELEGRAM_ENABLED=1`; the existing Bot API remains the default.
+- `application_dispatcher.py`: optional viaSocket email path behind `VIASOCKET_EMAIL_ENABLED=1`; existing Gmail API remains the default. No automatic production switch until the test action passes.
+- `VIASOCKET_FLOW_KEY` was generated server-side and stored in the Render service environment. It is not in Git or chat.
+- The viaSocket skill pointer is synchronized with official installer version `2026-12-03.1`.
+
+### Exact values and ownership
+
+| Action | Key | Source | When |
+|---|---|---|---|
+| Gmail Search_Email_Messages v23 | `search_mode` | code: manual for the smoke test; product logic supplies the query in production | per run |
+| Gmail Search_Email_Messages v23 | `query`, `searchFields.subject` | code: a harmless test subject; production query is generated from application context | per run |
+| Gmail Search_Email_Messages v23 | `includeReplies`, `pagination.maxResults` | code constants | per run |
+| Gmail Send_Email v57 | `to` | code: verified vacancy application address; test uses the configured owner's own mailbox | per run |
+| Gmail Send_Email v57 | `subject`, `messageBody` | product code/AI from the vacancy and approved outreach context; test text is fixed | per run |
+| Gmail Send_Email v57 | `from` | owner selects a live Gmail option in the integrations page; stored per connection | once after Connect |
+| Telegram Send_Message v33 | `chat` | existing `TELEGRAM_CHAT_ID` in server environment | per run |
+| Telegram Send_Message v33 | `message_type` | code constant: `text` | per run |
+| Telegram Send_Message v33 | `text_message.text` | product code formats the notification/report | per run |
+
+All three actions run as one-step webhook flows, not enabled-app calls, because their action is known before each run. The product posts to the server-held flow URL with `X-Flow-Key`; the key is checked in the flow's first and only step. Each flow belongs to the single stable owner id `job-auto-apply-owner`.
+
+### Test and deployment status
+
+- Repository changes are committed to `render-playwright-migration`; Render auto-deploys from that branch.
+- The Render flow key is present. The three viaSocket product keys (`VIASOCKET_ORG_ID`, `VIASOCKET_PROJECT_ID`, `VIASOCKET_EMBED_SECRET`) are not available to the assistant and have not been fabricated or committed.
+- No Gmail or Telegram account has yet been connected through the product page.
+- Gmail search, Gmail send, Telegram send, webhook authentication, flow creation, and real action outputs remain **UNTESTED**.
+- `VIASOCKET_EMAIL_ENABLED` and `VIASOCKET_TELEGRAM_ENABLED` remain off by default. Existing Gmail API and Telegram Bot API paths remain active.
+- Expired-connection alerts are not yet configured in the viaSocket project settings. The UI supports reconnecting an expired connection in place; automatic server-side alert delivery remains **UNTESTED**.
+- The official `npx -y viasocket-apps check` could not be run against the repository because this chat environment has no checkout of the project. It is not reported as passed.
+- The skill progress-event endpoint could not be reached from the execution environment (DNS resolution for `flow.sokt.io` failed); no progress event is claimed as delivered.
