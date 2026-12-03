@@ -13,7 +13,7 @@ import requests
 
 
 BASE_URL = "https://api.browseract.com"
-TERMINAL_STATUSES = {"finished", "failed", "canceled"}
+TERMINAL_STATUSES = {"finished", "failed", "canceled", "paused", "pausing"}
 
 
 class BrowserActError(RuntimeError):
