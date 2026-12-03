@@ -53,15 +53,15 @@ def _viasocket_main() -> int:
                 snippet = re.sub(r"<[^>]+>", " ", str(body["html"]))
         else:
             snippet = str(body)
-        snippet = re.sub(r"\\s+", " ", snippet).strip()[:500]
-        text = ("📩 Ответ на отклик в Gmail\\n" + f"От: {sender}\\nТема: {subject}\\n"
-                + (f"Дата: {date}\\n" if date else "")
+        snippet = re.sub(r"\s+", " ", snippet).strip()[:500]
+        text = ("📩 Ответ на отклик в Gmail\n" + f"От: {sender}\nТема: {subject}\n"
+                + (f"Дата: {date}\n" if date else "")
                 + (f"Фрагмент: {snippet}" if snippet else "Текст письма не удалось извлечь."))
 
         try:
             analysis = analyze_application_reply(subject, sender, snippet)
             if analysis:
-                text += "\\n\\n🤖 Анализ GPT (проверь перед действием):\\n" + analysis
+                text += "\n\n🤖 Анализ GPT (проверь перед действием):\n" + analysis
         except Exception as exc:
             print(f"[gmail-replies] GPT analysis unavailable: {type(exc).__name__}")
 
