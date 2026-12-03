@@ -678,8 +678,9 @@ async function refresh(){
       else{state.textContent='Не подключено';connect.disabled=false;disconnect.hidden=true;test.disabled=true;}
     }
     document.getElementById('telegram-test').disabled=!(connections.telegram&&connections.telegram.connected&&!connections.telegram.expired);
-    if(connections.gmail&&connections.gmail.connected&&!connections.gmail.expired)await loadSender();
-    else{document.getElementById('gmail-from').disabled=true;document.getElementById('gmail-save-from').disabled=true;document.getElementById('gmail-test-send').disabled=true;}
+    if(connections.gmail&&connections.gmail.connected&&!connections.gmail.expired){
+      try{await loadSender();}catch(e){say('Не удалось загрузить список адресов отправителя: '+e.message,'error');}
+    }else{document.getElementById('gmail-from').disabled=true;document.getElementById('gmail-save-from').disabled=true;document.getElementById('gmail-test-send').disabled=true;}
   }catch(e){say('Подключение viaSocket пока не настроено: '+e.message,'error');for(const id of ['gmail-connect','telegram-connect'])document.getElementById(id).disabled=true;}
 }
 function connect(slug){
