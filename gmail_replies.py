@@ -1,6 +1,6 @@
 """Forward unread application replies from Gmail API to Telegram."""
 from __future__ import annotations
-import email, re
+import email, os, re
 from email.header import decode_header, make_header
 from email.message import Message
 from gmail_api import get_raw_message, list_unread, mark_read
@@ -27,7 +27,63 @@ def _plain_text(message: Message, limit: int = 500) -> str:
     return ""
 
 
+def _viasocket_main() -> int:
+    from viasocket_automations import (
+        search_viasocket_application_replies,
+        application_reply_was_processed,
+        mark_application_reply_processed,
+    )
+    delivered = scanned = 0
+    emails = search_viasocket_application_replies(50)
+    print(f"[gmail-replies] viaSocket returned messages to inspect: {len(emails)}")
+    for item in emails:
+        message_id = str(item.get("id") or "").strip()
+        if not message_id or application_reply_was_processed(message_id):
+            continue
+        scanned += 1
+        subject = _decode(str(item.get("subject") or ""))
+        if not re.search(r"(?:Отклик|Application):", subject, flags=re.IGNORECASE):
+            continue
+        sender = _decode(str(item.get("from") or "(отправитель не указан)"))
+        date = _decode(str(item.get("latestReplyDate") or item.get("originalSentDate") or ""))
+        body = item.get("body") or {}
+        if isinstance(body, dict):
+            snippet = str(body.get("plain") or "")
+            if not snippet and body.get("html"):
+                snippet = re.sub(r"<[^>]+>", " ", str(body["html"]))
+        else:
+            snippet = str(body)
+        snippet = re.sub(r"\\s+", " ", snippet).strip()[:500]
+        text = ("📩 Ответ на отклик в Gmail\\n" + f"От: {sender}\\nТема: {subject}\\n"
+                + (f"Дата: {date}\\n" if date else "")
+                + (f"Фрагмент: {snippet}" if snippet else "Текст письма не удалось извлечь."))
+
+        try:
+            analysis = analyze_application_reply(subject, sender, snippet)
+            if analysis:
+                text += "\\n\\n🤖 Анализ GPT (проверь перед действием):\\n" + analysis
+        except Exception as exc:
+            print(f"[gmail-replies] GPT analysis unavailable: {type(exc).__name__}")
+
+        try:
+            send_message(text)
+        except Exception as exc:
+            print(f"[gmail-replies] Telegram delivery failed: {type(exc).__name__}")
+            continue
+        mark_application_reply_processed(message_id)
+        delivered += 1
+    print(f"[gmail-replies] viaSocket inspected={scanned}; replies forwarded={delivered}")
+    return 0
+
+
 def main() -> int:
+    if os.getenv("VIASOCKET_GMAIL_SEARCH_ENABLED", "0").strip() == "1":
+        try:
+            return _viasocket_main()
+        except Exception as exc:
+            print(f"[gmail-replies] viaSocket search error: {type(exc).__name__}")
+            return 1
+
     delivered=scanned=0
     try:
         ids=list_unread(50)
