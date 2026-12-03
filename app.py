@@ -668,6 +668,7 @@ async function refresh(){
   try{
     const [auth,items]=await Promise.all([api('/api/viasocket/token?apps=gmail,telegram'),api('/api/viasocket/connections')]);
     token=auth.token;serviceIds=auth.serviceIds;connections=items.connections||{};
+    try{await api('/api/viasocket/setup',{method:'POST',body:'{}'});}catch(e){say('Подключения сохранены; настройка сценариев ожидает завершения: '+e.message,'error');}
     for(const slug of ['gmail','telegram']){
       const item=connections[slug];const state=document.getElementById(slug+'-state');
       const connect=document.getElementById(slug+'-connect');
@@ -803,6 +804,41 @@ def viasocket_save_connected():
     except Exception as exc:
         app.logger.warning("viaSocket connection save failed: %s", type(exc).__name__)
         return jsonify({"error": "connection_save_or_flow_setup_failed"}), 502
+
+
+@app.post("/api/viasocket/setup")
+def viasocket_setup_action_flows():
+    if not _viasocket_owner_authorized():
+        return jsonify({"error": "unauthorized"}), 401
+    from viasocket_http import APP_CONFIG, get_connection, get_setting, list_connections, is_configured
+    from viasocket_automations import ensure_action_flow
+    if not is_configured():
+        return jsonify({"error": "viasocket_not_configured"}), 503
+    try:
+        user_id = _viasocket_owner_id()
+        live = list_connections(user_id)
+        ready = {}
+        for slug, action_key in (("gmail", "Search_Email_Messages"), ("telegram", "Send_Message")):
+            record = get_connection(user_id, slug)
+            if not record:
+                ready[slug] = "not_connected"
+                continue
+            current = next((x for x in live if x.get("identifier") == record["auth_id"]
+                            and x.get("service_id") == APP_CONFIG[slug]["service_id"]
+                            and not x.get("isExpired")), None)
+            if not current:
+                ready[slug] = "reconnect_required"
+                continue
+            ensure_action_flow(user_id, slug, action_key, record["auth_id"])
+            ready[slug] = "ready"
+        gmail = get_connection(user_id, "gmail")
+        if gmail and get_setting(user_id, "gmail_from"):
+            ensure_action_flow(user_id, "gmail", "Send_Email", gmail["auth_id"])
+            ready["gmail_send"] = "ready"
+        return jsonify({"flows": ready}), 200
+    except Exception as exc:
+        app.logger.warning("viaSocket flow setup failed: %s", type(exc).__name__)
+        return jsonify({"error": "flow_setup_pending"}), 502
 
 
 @app.get("/api/viasocket/options/gmail/from")
