@@ -53,3 +53,28 @@ available workflows and required inputs.
   full payloads or credentials.
 
 Official API reference: https://www.browseract.com/docs-api
+
+## Worker integration
+
+The optional review stage is wired into `worker.py` immediately after the normal
+job-page enrichment stage. It is disabled by default and does not change vacancy
+eligibility, ranking, application dispatch, or the draft-only/live-approval rules.
+
+To enable it, configure the following deployment variables:
+
+- `BROWSERACT_ENABLED=1` — explicitly enables the optional stage.
+- `BROWSERACT_API_KEY` — secret BrowserAct API key.
+- `BROWSERACT_WORKFLOW_ID` — ID of a published workflow that accepts `job_url`.
+- `BROWSERACT_MAX_JOBS=5` — maximum jobs reviewed per worker run (hard-capped at 10).
+- `BROWSERACT_TASK_TIMEOUT=180` — per-task wait timeout in seconds (hard-capped at 600).
+
+The stage passes each job's public URL as the `job_url` input, waits for the
+workflow to finish, and attaches task status/output to the lead record. A failed
+BrowserAct request does not discard the lead or stop the normal pipeline.
+Start with a published workflow that only reads job pages and returns structured
+review data; do not configure it to submit applications. CAPTCHA, MFA and
+unknown employer questions remain human-review steps.
+
+Before enabling in production, verify the workflow's exact input parameter name
+and output format in BrowserAct. The integration cannot be live-tested without
+a valid API key and a published workflow ID.
