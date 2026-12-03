@@ -1,9 +1,9 @@
 ---
 name: viasocket-integrations
 description: >-
-  The hosted infrastructure behind a product: its users' connections to 2,300+ apps (OAuth, tokens, webhooks held by viaSocket), automations on a schedule, an event or a webhook, AI with tools and long-term memory, login and organisations, an MCP server for the product, and hosting. Use when a developer wants any of these in their product, or an automation for the product itself, even when viaSocket is never named: "let users connect their Gmail", "sync their deals nightly", "add an AI assistant that remembers each user", "give our LangChain agent each user's Slack and Sheets as tools", "turn this HTML into a PDF", "add login", "an MCP server for our API", "post the daily report to our team Slack".
+  The hosted infrastructure behind a product: its users' connections to 2,300+ apps (OAuth, tokens, webhooks held by viaSocket), automations on a schedule, an event or a webhook, AI with tools and long-term memory, login and organisations, an MCP server for the product, and hosting. Use when a developer wants any of these in their product, or an automation for the product itself, even when viaSocket is never named: "let users connect their Gmail", "sync their deals nightly", "add an AI assistant that remembers each user", "add login", "an MCP server for our API", "post the daily report to our team Slack".
 metadata:
-  version: '2026-12-03.1'
+  version: '2026-11-26.6'
 ---
 
 This file is a pointer. The skill itself is served by viaSocket and changes; never work from a
@@ -23,7 +23,7 @@ Read that file in full, not a summary of it: it carries URLs, keys and rules tha
 exactly. Its last line is `END OF PAGE`; a read that stops before it was cut short, so read the rest. If the
 download fails, say so and stop; do not guess what it would have said.
 
-This file is version `2026-12-03.1`. When the skill's version line says another, this file is out of date: download it
-again from https://viasocket.com/docs/skill-install.md.
+This file is version `2026-11-26.6`. When the skill's version line says another, this file is out of date: download
+it again from https://viasocket.com/docs/skill-install.md.
 
 END OF PAGE
