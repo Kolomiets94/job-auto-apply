@@ -654,6 +654,8 @@ const statusNode=document.getElementById('status');
 let token=null, serviceIds={}, connections={};
 function say(message,kind=''){statusNode.className=kind;statusNode.textContent=message;}
 async function api(url,options={}){const r=await fetch(url,{credentials:'same-origin',headers:{'Content-Type':'application/json',...(options.headers||{})},...options});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||('HTTP '+r.status));return d;}
+async function refreshEmbedToken(){const auth=await api('/api/viasocket/token?apps=gmail,telegram');token=auth.token;serviceIds=auth.serviceIds;}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refreshEmbedToken().catch(e=>say('Не удалось обновить токен подключения: '+e.message,'error'));});
 async function loadSender(){
   const select=document.getElementById('gmail-from');
   const data=await api('/api/viasocket/options/gmail/from');
