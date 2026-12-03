@@ -21,11 +21,12 @@ def test_browseract_runs_only_limited_jobs(monkeypatch):
             assert params == [{"name": "job_url", "value": "https://example.test/job/1"}]
             return {"id": "task-1"}
         def wait_for_task(self, task_id, **kwargs):
-            return {"id": task_id, "status": "finished", "result": {"title": "Frontend"}}
+            return {"id": task_id, "status": "finished", "output": {"string": '{"title":"Frontend"}', "files": []}}
     monkeypatch.setattr("browseract_review.BrowserActClient", FakeClient)
     leads = [{"url": "https://example.test/job/1"}, {"url": "https://example.test/job/2"}]
     reviewed = review_with_browseract(leads)
     assert reviewed[0]["browseract_review"]["status"] == "finished"
+    assert reviewed[0]["browseract_review"]["result"] == '{"title":"Frontend"}'
     assert reviewed[1].get("browseract_review") is None
 
 def test_browseract_failure_does_not_drop_lead(monkeypatch):
