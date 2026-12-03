@@ -228,3 +228,26 @@ def pause_flows_for_connection(user_id: str, slug: str) -> None:
     for action_slug, action_key in ACTION_DEFINITIONS:
         if action_slug == slug:
             pause_action_flow(user_id, slug, action_key)
+
+
+def send_viasocket_telegram(text: str) -> dict:
+    chat = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+    if not chat:
+        raise ViaSocketFlowError("Telegram destination is not configured")
+    return run_action_flow(
+        OWNER_USER_ID, "telegram", "Send_Message",
+        {"chat": chat, "message_type": "text",
+         "text_message": {"text": str(text)[:3900]}},
+    )
+
+
+def send_viasocket_email(to: str, subject: str, message_body: str) -> dict:
+    if os.getenv("AUTO_SEND_EMAIL", "0").strip() != "1":
+        raise ViaSocketFlowError("Email sending is disabled")
+    sender = __import__("viasocket_http").get_setting(OWNER_USER_ID, "gmail_from")
+    if not sender:
+        raise ViaSocketFlowError("Gmail sender has not been selected")
+    return run_action_flow(
+        OWNER_USER_ID, "gmail", "Send_Email",
+        {"to": to, "from": sender, "subject": subject, "messageBody": message_body},
+    )
