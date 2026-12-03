@@ -14,6 +14,13 @@ import requests
 
 
 def is_configured() -> bool:
+    if os.getenv("VIASOCKET_TELEGRAM_ENABLED", "0").strip() == "1":
+        try:
+            from viasocket_http import OWNER_USER_ID, get_connection, is_configured as viasocket_configured
+            return bool(viasocket_configured() and get_connection(OWNER_USER_ID, "telegram")
+                        and os.getenv("TELEGRAM_CHAT_ID", "").strip())
+        except Exception:
+            return False
     return bool(
         os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
         and os.getenv("TELEGRAM_CHAT_ID", "").strip()
