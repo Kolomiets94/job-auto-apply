@@ -1,0 +1,26 @@
+# Local secrets and environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+ENV/
+
+# Local databases and runtime state
+*.sqlite
+*.sqlite3
+*.db
+user_data/
+resume/
+
+# Local tooling
+.DS_Store
+.idea/
+.vscode/
