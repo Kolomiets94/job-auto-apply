@@ -591,3 +591,264 @@ def _run_startup_openai_diagnostic():
 
 # OpenAI connectivity is checked on demand via the protected /health/openai
 # endpoint. Avoid spending API quota on every Render worker restart.
+
+
+# viaSocket integrations: one stable owner identity for this single-user service.
+# The dashboard's existing HTTPS Basic Auth protects these routes and the Connect page.
+def _viasocket_owner_authorized():
+    expected = os.getenv("DASHBOARD_PASSWORD", "").strip()
+    auth = request.authorization
+    username = os.getenv("DASHBOARD_USER", "candidate").strip()
+    provided_user = auth.username if auth and auth.username else ""
+    provided_password = auth.password if auth and auth.password else ""
+    return bool(expected) and hmac.compare_digest(provided_user, username) and hmac.compare_digest(provided_password, expected)
+
+
+def _viasocket_owner_id():
+    from viasocket_http import OWNER_USER_ID
+    return OWNER_USER_ID
+
+
+@app.get("/integrations")
+def viasocket_integrations_page():
+    if not _viasocket_owner_authorized():
+        response = jsonify({"error": "authentication_required"})
+        response.status_code = 401
+        response.headers["WWW-Authenticate"] = 'Basic realm="Job Auto Apply Integrations"'
+        response.headers["Cache-Control"] = "no-store"
+        return response
+    if not __import__("viasocket_http").is_configured():
+        return jsonify({"error": "viasocket_not_configured"}), 503
+    from flask import Response
+    page = r"""<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>Job Auto Apply — подключения</title>
+<style>
+body{font:16px/1.5 system-ui,sans-serif;max-width:760px;margin:32px auto;padding:0 16px;color:CanvasText;background:Canvas}
+section{border:1px solid #8886;border-radius:14px;padding:18px;margin:14px 0}
+button,input{font:inherit;padding:10px 14px;border-radius:9px;border:1px solid #8888}
+button{cursor:pointer;margin:6px 6px 6px 0}input{width:min(100%,360px);box-sizing:border-box}
+small,.muted{opacity:.7}#status{white-space:pre-wrap}.ok{color:green}.error{color:#b33}
+</style></head><body>
+<h1>Подключения Job Auto Apply</h1>
+<p class="muted">Подключения принадлежат твоим аккаунтам. Доступ защищён паролем панели.</p>
+<section><h2>Gmail</h2><p id="gmail-state">Проверяю подключение…</p>
+<button id="gmail-connect" disabled>Подключить Gmail</button>
+<button id="gmail-test" disabled>Проверить чтение писем</button>
+<p><small>Проверка только ищет письма с темой «Job Auto Apply» и не отправляет ничего.</small></p></section>
+<section><h2>Telegram</h2><p id="telegram-state">Проверяю подключение…</p>
+<button id="telegram-connect" disabled>Подключить Telegram</button>
+<p><label for="chat">Твой личный chat ID для теста и уведомлений</label></p>
+<input id="chat" autocomplete="off" placeholder="Например, числовой chat ID">
+<button id="telegram-test" disabled>Отправить одно тестовое сообщение</button>
+<p><small>Сообщение отправится только в указанный тобой чат. После успешной проверки этот чат будет сохранён для уведомлений.</small></p></section>
+<p id="status" role="status"></p>
+<script src="https://flow.viasocket.com/connect.js"></script>
+<script>
+const statusNode=document.getElementById('status');
+let token=null, serviceIds={}, connections={};
+function say(message,kind=''){statusNode.className=kind;statusNode.textContent=message;}
+async function api(url,options={}){const r=await fetch(url,{credentials:'same-origin',headers:{'Content-Type':'application/json',...(options.headers||{})},...options});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||('HTTP '+r.status));return d;}
+async function refresh(){
+  const [auth,items]=await Promise.all([api('/api/viasocket/token?apps=gmail,telegram'),api('/api/viasocket/connections')]);
+  token=auth.token;serviceIds=auth.serviceIds;connections=items.connections||{};
+  for(const slug of ['gmail','telegram']){
+    const item=connections[slug];const state=document.getElementById(slug+'-state');
+    const connect=document.getElementById(slug+'-connect');
+    const test=document.getElementById(slug+'-test');
+    if(item&&item.connected&&!item.expired){state.textContent='Подключено: '+(item.label||slug);connect.textContent='Уже подключено';connect.disabled=true;test.disabled=false;}
+    else if(item&&item.expired){state.textContent='Нужно переподключить: '+(item.label||slug);connect.textContent='Переподключить';connect.disabled=false;test.disabled=true;}
+    else{state.textContent='Не подключено';connect.disabled=false;test.disabled=true;}
+  }
+  document.getElementById('telegram-test').disabled=!(connections.telegram&&connections.telegram.connected&&!connections.telegram.expired);
+}
+async function connect(slug){
+  if(!token||!serviceIds[slug]){say('Не удалось подготовить окно подключения. Обнови страницу.','error');return;}
+  const existing=connections[slug];
+  const actionIds=slug==='gmail'?['rowr1h03w5cx','rowogelpy0h6']:['rowg5vf64'];
+  openViasocketConnection(token,serviceIds[slug],{
+    filteredActions:actionIds,skipActionSelection:true,
+    ...(existing&&existing.expired&&existing.reconnectAuthId?{authId:existing.reconnectAuthId}:{}),
+    onSuccess:async({data})=>{try{await api('/api/viasocket/connected',{method:'POST',body:JSON.stringify({app:slug,authId:data.id})});say(slug+' подключён.','ok');await refresh();}catch(e){say('Подключение не сохранено: '+e.message,'error');}},
+    onError:({error})=>say(error?.message||'Ошибка подключения','error')
+  });
+}
+document.getElementById('gmail-connect').onclick=()=>connect('gmail');
+document.getElementById('telegram-connect').onclick=()=>connect('telegram');
+document.getElementById('gmail-test').onclick=async()=>{try{say('Проверяю поиск в Gmail…');const r=await api('/api/viasocket/test/gmail',{method:'POST',body:'{}'});say('Gmail работает. Проверено писем: '+r.totalResults,'ok');}catch(e){say('Проверка Gmail не прошла: '+e.message,'error');}};
+document.getElementById('telegram-test').onclick=async()=>{const chat=document.getElementById('chat').value.trim();if(!chat){say('Укажи свой личный chat ID.','error');return;}try{say('Отправляю одно тестовое сообщение…');await api('/api/viasocket/test/telegram',{method:'POST',body:JSON.stringify({chat})});say('Тестовое сообщение отправлено, chat ID сохранён.','ok');}catch(e){say('Проверка Telegram не прошла: '+e.message,'error');}};
+refresh().catch(e=>say('Не удалось загрузить подключения: '+e.message,'error'));
+</script></body></html>"""
+    response = Response(page, mimetype="text/html")
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+@app.get("/api/viasocket/token")
+def viasocket_embed_token():
+    if not _viasocket_owner_authorized():
+        return jsonify({"error": "unauthorized"}), 401
+    from viasocket_http import APP_CONFIG, embed_token, service_id_for, is_configured
+    if not is_configured():
+        return jsonify({"error": "viasocket_not_configured"}), 503
+    slugs = [s for s in request.args.get("apps", "").split(",") if s in APP_CONFIG]
+    try:
+        user_id = _viasocket_owner_id()
+        services = {slug: service_id_for(user_id, slug) for slug in slugs}
+        return jsonify({"token": embed_token(user_id, 3600), "serviceIds": services})
+    except Exception as exc:
+        app.logger.warning("viaSocket token endpoint failed: %s", type(exc).__name__)
+        return jsonify({"error": "viasocket_unavailable"}), 502
+
+
+@app.get("/api/viasocket/connections")
+def viasocket_connections_status():
+    if not _viasocket_owner_authorized():
+        return jsonify({"error": "unauthorized"}), 401
+    from viasocket_http import APP_CONFIG, get_connection, list_connections, is_configured
+    if not is_configured():
+        return jsonify({"error": "viasocket_not_configured"}), 503
+    try:
+        user_id = _viasocket_owner_id()
+        live = list_connections(user_id)
+        result = {}
+        for slug, config in APP_CONFIG.items():
+            stored = get_connection(user_id, slug)
+            if not stored:
+                result[slug] = {"connected": False, "expired": False}
+                continue
+            current = next((x for x in live if x.get("identifier") == stored["auth_id"]
+                            and x.get("service_id") == config["service_id"]), None)
+            expired = bool(current and current.get("isExpired"))
+            item = {"connected": bool(current), "expired": expired,
+                    "label": stored.get("connection_label") or slug}
+            # The auth_id reaches the browser only for the documented reconnect popup.
+            if expired:
+                item["reconnectAuthId"] = stored["auth_id"]
+            result[slug] = item
+        return jsonify({"connections": result})
+    except Exception as exc:
+        app.logger.warning("viaSocket connection status failed: %s", type(exc).__name__)
+        return jsonify({"error": "viasocket_unavailable"}), 502
+
+
+@app.post("/api/viasocket/connected")
+def viasocket_save_connected():
+    if not _viasocket_owner_authorized():
+        return jsonify({"error": "unauthorized"}), 401
+    from viasocket_http import (APP_CONFIG, OWNER_USER_ID, enable_app, find_enabled_app,
+                                get_connection, list_connections, save_connection, service_id_for,
+                                is_configured)
+    if not is_configured():
+        return jsonify({"error": "viasocket_not_configured"}), 503
+    body = request.get_json(silent=True) or {}
+    slug = str(body.get("app") or "")
+    auth_id = str(body.get("authId") or "")
+    if slug not in APP_CONFIG or not auth_id or len(auth_id) > 512:
+        return jsonify({"error": "invalid_connection"}), 400
+    try:
+        user_id = _viasocket_owner_id()
+        service_id = service_id_for(user_id, slug)
+        live = list_connections(user_id)
+        connection = next((x for x in live if x.get("identifier") == auth_id
+                           and x.get("service_id") == service_id and not x.get("isExpired")), None)
+        if not connection:
+            return jsonify({"error": "connection_not_verified"}), 403
+        previous = get_connection(user_id, slug)
+        if previous and previous["auth_id"] != auth_id:
+            return jsonify({"error": "disconnect_existing_account_first"}), 409
+        script_id = find_enabled_app(user_id, slug, auth_id) or enable_app(user_id, slug, auth_id)
+        label = connection.get("connection_label") or ""
+        if isinstance(label, (dict, list)):
+            import json
+            label = json.dumps(label, ensure_ascii=False)
+        save_connection(user_id, slug, auth_id, service_id, script_id, str(label)[:500])
+        return jsonify({"status": "connected", "app": slug}), 200
+    except Exception as exc:
+        app.logger.warning("viaSocket connection save failed: %s", type(exc).__name__)
+        return jsonify({"error": "connection_save_failed"}), 502
+
+
+@app.post("/api/viasocket/disconnect/<slug>")
+def viasocket_disconnect(slug):
+    if not _viasocket_owner_authorized():
+        return jsonify({"error": "unauthorized"}), 401
+    from viasocket_http import (APP_CONFIG, get_connection, list_flows, revoke_connection,
+                                set_flow_status, delete_connection_record, is_configured)
+    if slug not in APP_CONFIG:
+        return jsonify({"error": "unsupported_app"}), 404
+    if not is_configured():
+        return jsonify({"error": "viasocket_not_configured"}), 503
+    try:
+        user_id = _viasocket_owner_id()
+        record = get_connection(user_id, slug)
+        if not record:
+            return jsonify({"status": "not_connected"}), 200
+        for flow in list_flows(user_id):
+            if flow.get("auth_id") == record["auth_id"] and flow.get("status") in ("active", "paused"):
+                script_id = flow.get("id") or flow.get("script_id")
+                if script_id and flow.get("status") == "active":
+                    set_flow_status(user_id, script_id, 2)
+        revoke_connection(user_id, record["auth_id"])
+        delete_connection_record(user_id, slug)
+        return jsonify({"status": "disconnected"}), 200
+    except Exception as exc:
+        app.logger.warning("viaSocket disconnect failed: %s", type(exc).__name__)
+        return jsonify({"error": "disconnect_failed"}), 502
+
+
+@app.post("/api/viasocket/test/gmail")
+def viasocket_test_gmail():
+    if not _viasocket_owner_authorized():
+        return jsonify({"error": "unauthorized"}), 401
+    from viasocket_http import APP_CONFIG, get_connection, run_action, is_configured
+    if not is_configured():
+        return jsonify({"error": "viasocket_not_configured"}), 503
+    try:
+        record = get_connection(_viasocket_owner_id(), "gmail")
+        if not record:
+            return jsonify({"error": "gmail_not_connected"}), 409
+        result = run_action(
+            record["script_id"], "Search_Email_Messages",
+            {"search_mode": "manual", "query": ["subject"],
+             "searchFields": {"subject": "Job Auto Apply"},
+             "includeReplies": True, "pagination": {"maxResults": 5}},
+            APP_CONFIG["gmail"]["actions"]["Search_Email_Messages"]["version"],
+        )
+        count = result.get("totalResults", 0) if isinstance(result, dict) else 0
+        return jsonify({"status": "ok", "totalResults": int(count or 0)}), 200
+    except Exception as exc:
+        app.logger.warning("viaSocket Gmail test failed: %s", type(exc).__name__)
+        return jsonify({"error": "gmail_test_failed"}), 502
+
+
+@app.post("/api/viasocket/test/telegram")
+def viasocket_test_telegram():
+    if not _viasocket_owner_authorized():
+        return jsonify({"error": "unauthorized"}), 401
+    from viasocket_http import (APP_CONFIG, OWNER_USER_ID, get_connection, run_action,
+                                set_setting, is_configured)
+    if not is_configured():
+        return jsonify({"error": "viasocket_not_configured"}), 503
+    body = request.get_json(silent=True) or {}
+    chat = str(body.get("chat") or "").strip()
+    if not chat or len(chat) > 128:
+        return jsonify({"error": "personal_test_chat_required"}), 400
+    try:
+        record = get_connection(_viasocket_owner_id(), "telegram")
+        if not record:
+            return jsonify({"error": "telegram_not_connected"}), 409
+        run_action(
+            record["script_id"], "Send_Message",
+            {"chat": chat, "message_type": "text",
+             "text_message": {"text": "Job Auto Apply: тестовое подключение viaSocket Telegram успешно."}},
+            APP_CONFIG["telegram"]["actions"]["Send_Message"]["version"],
+        )
+        set_setting(OWNER_USER_ID, "telegram_test_chat_id", chat)
+        return jsonify({"status": "sent"}), 200
+    except Exception as exc:
+        app.logger.warning("viaSocket Telegram test failed: %s", type(exc).__name__)
+        return jsonify({"error": "telegram_test_failed"}), 502
