@@ -53,7 +53,11 @@ def review_with_browseract(leads: list[dict[str, Any]]) -> list[dict[str, Any]]:
             lead["browseract_review"] = {
                 "task_id": task_id,
                 "status": str(result.get("status") or "unknown").lower(),
-                "result": result.get("result"),
+                "result": (result.get("output") or {}).get("string")
+                if isinstance(result.get("output"), dict)
+                else result.get("output"),
+                "output_files": (result.get("output") or {}).get("files", [])
+                if isinstance(result.get("output"), dict) else [],
             }
             reviewed += 1
             print(f"[browseract] review completed: {lead['browseract_review']['status']}", flush=True)
