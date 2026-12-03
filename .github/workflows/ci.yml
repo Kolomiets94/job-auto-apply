@@ -29,4 +29,4 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
       - name: Run BrowserAct integration tests
-        run: pytest -q tests/test_browseract_client.py tests/test_browseract_review.py
+        run: pytest -q tests/test_browseract_client.py tests/test_browseract_review.py tests/test_browseract_discovery.py
