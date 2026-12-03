@@ -22,6 +22,10 @@ def is_configured() -> bool:
 
 def send_message(text: str, timeout: int = 10) -> Dict[str, str]:
     """Send a plain-text Telegram message, or return DISABLED if not configured."""
+    if os.getenv("VIASOCKET_TELEGRAM_ENABLED", "0").strip() == "1":
+        from viasocket_automations import send_viasocket_telegram
+        return send_viasocket_telegram(text)
+
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
     chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
 
