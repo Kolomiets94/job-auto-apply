@@ -102,3 +102,17 @@ Recommended rollout:
    employer-specific questions.
 4. Only after duplicate protection, rate limits, audit logging, and end-to-end
    tests pass should any live submission path be enabled.
+
+
+## Server-side job discovery
+
+An additional optional discovery stage calls a separate published, read-only BrowserAct workflow without attaching to a user's local browser. Configure:
+
+- BROWSERACT_DISCOVERY_ENABLED=1
+- BROWSERACT_DISCOVERY_WORKFLOW_ID — published workflow accepting an input named search_query.
+- BROWSERACT_DISCOVERY_MAX_QUERIES=3 — queries per worker run (hard-capped at 5).
+- Reuse BROWSERACT_API_KEY and BROWSERACT_TASK_TIMEOUT from the review stage.
+
+The workflow should search public vacancy pages and return JSON in output.string, either as an array or as an object containing a jobs, vacancies, or results array. Each job must contain title (or name) and an absolute HTTP(S) url; optional fields include description, company, location, work_mode, salary, experience, and published_at. The adapter normalizes results into the existing lead format, then normal deduplication, freshness checks, resume matching, eligibility, and ranking run unchanged. Missing or invalid output is ignored safely.
+
+This is server-to-server API execution; no Opera, Safari, Chrome, or local browser connection is required. The documented Workflow API runs published workflows but does not author them, so a discovery workflow must first be created and published in BrowserAct. Keep discovery read-only. Application submission remains outside this stage; CAPTCHA, MFA, identity checks, and employer-specific questions remain human-review steps.
