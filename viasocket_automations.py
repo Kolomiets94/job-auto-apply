@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 import requests
 
 from viasocket_http import (
-    API_BASE, RUN_BASE, USER_AGENT, OWNER_USER_ID, embed_token,
+    API_BASE, RUN_BASE, USER_AGENT, embed_token, set_flow_status,
     _db_execute, get_connection, is_configured,
 )
 
@@ -132,21 +132,26 @@ def ensure_action_flow(user_id: str, slug: str, action_key: str, auth_id: str) -
     if not get_connection(user_id, slug) or get_connection(user_id, slug)["auth_id"] != auth_id:
         raise ViaSocketFlowError("Connection does not belong to this product owner")
     existing = get_flow_record(user_id, slug, action_key)
-    if existing and existing["auth_id"] == auth_id:
-        return existing
-
+    if existing and existing["auth_id"] != auth_id:
+        raise ViaSocketFlowError("Existing action flow belongs to a different connection; disconnect it first")
     definition = ACTION_DEFINITIONS[(slug, action_key)]
     token = _automation_token(user_id)
-    script_id = _flow_api(token, "POST", "/automations", {
-        "title": definition["title"],
-        "description": f"Job Auto Apply: {slug} {action_key} for the owner connection.",
-    }).get("script_id")
-    if not script_id:
-        raise ViaSocketFlowError("viaSocket did not return a flow id")
+    if existing:
+        script_id = existing["script_id"]
+        if existing["webhook_url"] != "pending":
+            return existing
+    else:
+        script_id = _flow_api(token, "POST", "/automations", {
+            "title": definition["title"],
+            "description": f"Job Auto Apply: {slug} {action_key} for the owner connection.",
+        }).get("script_id")
+        if not script_id:
+            raise ViaSocketFlowError("viaSocket did not return a flow id")
+        # Persist the new id immediately so a later retry can finish this flow rather than duplicate it.
+        _save_flow_record(user_id, slug, action_key, auth_id, script_id, "pending", "draft")
 
-    # The flow starts disabled; it is enabled only for the explicit test action.
+    # A webhook trigger is inert until its steps are saved.
     _flow_api(token, "POST", f"/automations/{script_id}/trigger", {"triggerType": "webhook"})
-
     key_literal = json.dumps(_flow_key())
     function_name = definition["function_name"]
     step_code = (
@@ -171,7 +176,7 @@ def ensure_action_flow(user_id: str, slug: str, action_key: str, auth_id: str) -
     parsed = urlparse(str(webhook_url or ""))
     if parsed.scheme != "https" or parsed.netloc != "flow.sokt.io" or not parsed.path.startswith("/func/"):
         raise ViaSocketFlowError("viaSocket returned an unexpected webhook address")
-    _flow_api(token, "PUT", f"/embed/updatestatus/{script_id}?status=2")
+    set_flow_status(user_id, script_id, 2)
     _save_flow_record(user_id, slug, action_key, auth_id, script_id, webhook_url, "paused")
     return get_flow_record(user_id, slug, action_key)
 
@@ -182,8 +187,7 @@ def run_action_flow(user_id: str, slug: str, action_key: str, input_data: dict) 
         raise ViaSocketFlowError("Action flow is not configured")
     if not isinstance(input_data, dict):
         raise ViaSocketFlowError("Action input must be an object")
-    token = _automation_token(user_id)
-    _flow_api(token, "PUT", f"/embed/updatestatus/{record['script_id']}?status=1")
+    set_flow_status(user_id, record["script_id"], 1)
     response = requests.post(
         record["webhook_url"],
         headers={"Content-Type": "application/json", "X-Flow-Key": _flow_key(),
@@ -195,7 +199,11 @@ def run_action_flow(user_id: str, slug: str, action_key: str, input_data: dict) 
         payload = response.json()
     except ValueError:
         raise ViaSocketFlowError(f"viaSocket flow run failed (HTTP {response.status_code})")
-    if not response.ok or (isinstance(payload, dict) and payload.get("success") is False):
+    if not response.ok or (isinstance(payload, dict) and (payload.get("success") is False or "error" in payload)):
+        try:
+            set_flow_status(user_id, record["script_id"], 2)
+        except Exception:
+            pass
         raise ViaSocketFlowError(str(payload.get("message") or
                                      f"viaSocket flow run failed (HTTP {response.status_code})")[:240])
     _db_execute(
