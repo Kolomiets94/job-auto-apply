@@ -255,3 +255,51 @@ def send_viasocket_email(to: str, subject: str, message_body: str) -> dict:
         OWNER_USER_ID, "gmail", "Send_Email",
         {"to": to, "from": sender, "subject": subject, "messageBody": message_body},
     )
+
+
+def search_viasocket_application_replies(max_results: int = 50) -> list[dict]:
+    result = run_action_flow(
+        OWNER_USER_ID, "gmail", "Search_Email_Messages",
+        {
+            "search_mode": "ai",
+            "ai_query": (
+                "Find recent incoming replies from employers to my job or project applications. "
+                "Include conversations whose subject contains 'Отклик:' or 'Application:'. "
+                "Exclude my own sent messages, newsletters, promotions, and unrelated mail. "
+                "Return the latest relevant employer reply in each conversation."
+            ),
+            "includeReplies": True,
+            "pagination": {"maxResults": max(1, min(int(max_results), 100))},
+        },
+    )
+    data = result.get("data", result) if isinstance(result, dict) else {}
+    emails = data.get("emails", []) if isinstance(data, dict) else []
+    return [item for item in emails if isinstance(item, dict)]
+
+
+def application_reply_was_processed(message_id: str) -> bool:
+    _db_execute("""CREATE TABLE IF NOT EXISTS viasocket_processed_messages (
+        user_id TEXT NOT NULL,
+        message_id TEXT NOT NULL,
+        processed_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, message_id)
+    )""")
+    rows = _db_execute(
+        "SELECT 1 FROM viasocket_processed_messages WHERE user_id=? AND message_id=?",
+        (OWNER_USER_ID, str(message_id)), fetch=True,
+    )
+    return bool(rows)
+
+
+def mark_application_reply_processed(message_id: str) -> None:
+    _db_execute("""CREATE TABLE IF NOT EXISTS viasocket_processed_messages (
+        user_id TEXT NOT NULL,
+        message_id TEXT NOT NULL,
+        processed_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, message_id)
+    )""")
+    _db_execute(
+        """INSERT INTO viasocket_processed_messages(user_id,message_id,processed_at)
+           VALUES(?,?,?) ON CONFLICT(user_id,message_id) DO NOTHING""",
+        (OWNER_USER_ID, str(message_id), datetime.now(timezone.utc).isoformat()),
+    )
