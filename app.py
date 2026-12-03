@@ -617,8 +617,6 @@ def viasocket_integrations_page():
         response.headers["WWW-Authenticate"] = 'Basic realm="Job Auto Apply Integrations"'
         response.headers["Cache-Control"] = "no-store"
         return response
-    if not __import__("viasocket_http").is_configured():
-        return jsonify({"error": "viasocket_not_configured"}), 503
     from flask import Response
     page = r"""<!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -626,22 +624,24 @@ def viasocket_integrations_page():
 <style>
 body{font:16px/1.5 system-ui,sans-serif;max-width:760px;margin:32px auto;padding:0 16px;color:CanvasText;background:Canvas}
 section{border:1px solid #8886;border-radius:14px;padding:18px;margin:14px 0}
-button,input{font:inherit;padding:10px 14px;border-radius:9px;border:1px solid #8888}
-button{cursor:pointer;margin:6px 6px 6px 0}input{width:min(100%,360px);box-sizing:border-box}
+button,select{font:inherit;padding:10px 14px;border-radius:9px;border:1px solid #8888}
+button{cursor:pointer;margin:6px 6px 6px 0}select{max-width:100%;min-width:260px}
 small,.muted{opacity:.7}#status{white-space:pre-wrap}.ok{color:green}.error{color:#b33}
 </style></head><body>
 <h1>Подключения Job Auto Apply</h1>
 <p class="muted">Подключения принадлежат твоим аккаунтам. Доступ защищён паролем панели.</p>
 <section><h2>Gmail</h2><p id="gmail-state">Проверяю подключение…</p>
-<button id="gmail-connect" disabled>Подключить Gmail</button>
-<button id="gmail-test" disabled>Проверить чтение писем</button>
-<p><small>Проверка только ищет письма с темой «Job Auto Apply» и не отправляет ничего.</small></p></section>
+<button id="gmail-connect" disabled>Подключить Gmail</button><button id="gmail-disconnect" hidden>Отключить Gmail</button>
+<p><label for="gmail-from">Адрес отправителя для писем работодателям</label></p>
+<select id="gmail-from" disabled><option value="">Сначала подключи Gmail</option></select>
+<button id="gmail-save-from" disabled>Сохранить отправителя</button>
+<p><button id="gmail-test" disabled>Проверить поиск писем</button>
+<button id="gmail-test-send" disabled>Отправить тест на свой адрес</button></p>
+<p><small>Проверка поиска ничего не отправляет. Проверка отправки адресуется только на почтовый адрес владельца, заданный в настройках сервиса.</small></p></section>
 <section><h2>Telegram</h2><p id="telegram-state">Проверяю подключение…</p>
-<button id="telegram-connect" disabled>Подключить Telegram</button>
-<p><label for="chat">Твой личный chat ID для теста и уведомлений</label></p>
-<input id="chat" autocomplete="off" placeholder="Например, числовой chat ID">
-<button id="telegram-test" disabled>Отправить одно тестовое сообщение</button>
-<p><small>Сообщение отправится только в указанный тобой чат. После успешной проверки этот чат будет сохранён для уведомлений.</small></p></section>
+<button id="telegram-connect" disabled>Подключить Telegram</button><button id="telegram-disconnect" hidden>Отключить Telegram</button>
+<p><button id="telegram-test" disabled>Отправить одно тестовое сообщение в настроенный личный чат</button></p>
+<p><small>Для теста используется существующий TELEGRAM_CHAT_ID из настроек сервиса. Внешним адресатам тест не отправляется.</small></p></section>
 <p id="status" role="status"></p>
 <script src="https://flow.viasocket.com/connect.js"></script>
 <script>
@@ -649,20 +649,35 @@ const statusNode=document.getElementById('status');
 let token=null, serviceIds={}, connections={};
 function say(message,kind=''){statusNode.className=kind;statusNode.textContent=message;}
 async function api(url,options={}){const r=await fetch(url,{credentials:'same-origin',headers:{'Content-Type':'application/json',...(options.headers||{})},...options});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||('HTTP '+r.status));return d;}
-async function refresh(){
-  const [auth,items]=await Promise.all([api('/api/viasocket/token?apps=gmail,telegram'),api('/api/viasocket/connections')]);
-  token=auth.token;serviceIds=auth.serviceIds;connections=items.connections||{};
-  for(const slug of ['gmail','telegram']){
-    const item=connections[slug];const state=document.getElementById(slug+'-state');
-    const connect=document.getElementById(slug+'-connect');
-    const test=document.getElementById(slug+'-test');
-    if(item&&item.connected&&!item.expired){state.textContent='Подключено: '+(item.label||slug);connect.textContent='Уже подключено';connect.disabled=true;test.disabled=false;}
-    else if(item&&item.expired){state.textContent='Нужно переподключить: '+(item.label||slug);connect.textContent='Переподключить';connect.disabled=false;test.disabled=true;}
-    else{state.textContent='Не подключено';connect.disabled=false;test.disabled=true;}
-  }
-  document.getElementById('telegram-test').disabled=!(connections.telegram&&connections.telegram.connected&&!connections.telegram.expired);
+async function loadSender(){
+  const select=document.getElementById('gmail-from');
+  const data=await api('/api/viasocket/options/gmail/from');
+  select.innerHTML='<option value="">Выбери отправителя Gmail</option>';
+  for(const item of data.options||[]){const o=document.createElement('option');o.value=item.value;o.textContent=item.label;select.appendChild(o);}
+  if(data.selected)select.value=data.selected;
+  select.disabled=!(data.options||[]).length;
+  document.getElementById('gmail-save-from').disabled=!(data.options||[]).length;
+  document.getElementById('gmail-test-send').disabled=!data.selected;
 }
-async function connect(slug){
+async function refresh(){
+  try{
+    const [auth,items]=await Promise.all([api('/api/viasocket/token?apps=gmail,telegram'),api('/api/viasocket/connections')]);
+    token=auth.token;serviceIds=auth.serviceIds;connections=items.connections||{};
+    for(const slug of ['gmail','telegram']){
+      const item=connections[slug];const state=document.getElementById(slug+'-state');
+      const connect=document.getElementById(slug+'-connect');
+      const disconnect=document.getElementById(slug+'-disconnect');
+      const test=document.getElementById(slug+'-test');
+      if(item&&item.connected&&!item.expired){state.textContent='Подключено: '+(item.label||slug);connect.textContent='Подключено';connect.disabled=true;disconnect.hidden=false;test.disabled=false;}
+      else if(item&&item.expired){state.textContent='Нужно переподключить: '+(item.label||slug);connect.textContent='Переподключить';connect.disabled=false;disconnect.hidden=false;test.disabled=true;}
+      else{state.textContent='Не подключено';connect.disabled=false;disconnect.hidden=true;test.disabled=true;}
+    }
+    document.getElementById('telegram-test').disabled=!(connections.telegram&&connections.telegram.connected&&!connections.telegram.expired);
+    if(connections.gmail&&connections.gmail.connected&&!connections.gmail.expired)await loadSender();
+    else{document.getElementById('gmail-from').disabled=true;document.getElementById('gmail-save-from').disabled=true;document.getElementById('gmail-test-send').disabled=true;}
+  }catch(e){say('Подключение viaSocket пока не настроено: '+e.message,'error');for(const id of ['gmail-connect','telegram-connect'])document.getElementById(id).disabled=true;}
+}
+function connect(slug){
   if(!token||!serviceIds[slug]){say('Не удалось подготовить окно подключения. Обнови страницу.','error');return;}
   const existing=connections[slug];
   const actionIds=slug==='gmail'?['rowr1h03w5cx','rowogelpy0h6']:['rowg5vf64'];
@@ -675,8 +690,11 @@ async function connect(slug){
 }
 document.getElementById('gmail-connect').onclick=()=>connect('gmail');
 document.getElementById('telegram-connect').onclick=()=>connect('telegram');
-document.getElementById('gmail-test').onclick=async()=>{try{say('Проверяю поиск в Gmail…');const r=await api('/api/viasocket/test/gmail',{method:'POST',body:'{}'});say('Gmail работает. Проверено писем: '+r.totalResults,'ok');}catch(e){say('Проверка Gmail не прошла: '+e.message,'error');}};
-document.getElementById('telegram-test').onclick=async()=>{const chat=document.getElementById('chat').value.trim();if(!chat){say('Укажи свой личный chat ID.','error');return;}try{say('Отправляю одно тестовое сообщение…');await api('/api/viasocket/test/telegram',{method:'POST',body:JSON.stringify({chat})});say('Тестовое сообщение отправлено, chat ID сохранён.','ok');}catch(e){say('Проверка Telegram не прошла: '+e.message,'error');}};
+document.getElementById('gmail-save-from').onclick=async()=>{const value=document.getElementById('gmail-from').value;if(!value){say('Выбери адрес отправителя.','error');return;}try{await api('/api/viasocket/settings/gmail-from',{method:'POST',body:JSON.stringify({value})});say('Адрес отправителя сохранён.','ok');document.getElementById('gmail-test-send').disabled=false;}catch(e){say('Не удалось сохранить адрес: '+e.message,'error');}};
+document.getElementById('gmail-test').onclick=async()=>{try{say('Проверяю поиск в Gmail…');const r=await api('/api/viasocket/test/gmail',{method:'POST',body:'{}'});say('Поиск Gmail работает. Найдено писем: '+r.totalResults,'ok');}catch(e){say('Проверка Gmail не прошла: '+e.message,'error');}};
+document.getElementById('gmail-test-send').onclick=async()=>{if(!confirm('Отправить одно тестовое письмо на собственный адрес владельца, заданный в настройках сервиса?'))return;try{say('Отправляю тестовое письмо на собственный адрес…');await api('/api/viasocket/test/gmail-send',{method:'POST',body:'{}'});say('Тестовое письмо отправлено на собственный адрес.','ok');}catch(e){say('Проверка отправки Gmail не прошла: '+e.message,'error');}};
+document.getElementById('telegram-test').onclick=async()=>{if(!confirm('Отправить одно тестовое сообщение в уже настроенный личный Telegram-чат?'))return;try{say('Отправляю одно тестовое сообщение…');await api('/api/viasocket/test/telegram',{method:'POST',body:'{}'});say('Тестовое сообщение отправлено.','ok');}catch(e){say('Проверка Telegram не прошла: '+e.message,'error');}};
+for(const slug of ['gmail','telegram'])document.getElementById(slug+'-disconnect').onclick=async()=>{if(!confirm('Отключить '+slug+' и приостановить связанные действия?'))return;try{await api('/api/viasocket/disconnect/'+slug,{method:'POST',body:'{}'});say(slug+' отключён.','ok');await refresh();}catch(e){say('Не удалось отключить '+slug+': '+e.message,'error');}};
 refresh().catch(e=>say('Не удалось загрузить подключения: '+e.message,'error'));
 </script></body></html>"""
     response = Response(page, mimetype="text/html")
@@ -708,7 +726,8 @@ def viasocket_embed_token():
 def viasocket_connections_status():
     if not _viasocket_owner_authorized():
         return jsonify({"error": "unauthorized"}), 401
-    from viasocket_http import APP_CONFIG, get_connection, list_connections, is_configured
+    from viasocket_http import APP_CONFIG, get_connection, list_connections, get_setting, is_configured
+    from viasocket_automations import get_flow_record
     if not is_configured():
         return jsonify({"error": "viasocket_not_configured"}), 503
     try:
@@ -725,9 +744,14 @@ def viasocket_connections_status():
             expired = bool(current and current.get("isExpired"))
             item = {"connected": bool(current), "expired": expired,
                     "label": stored.get("connection_label") or slug}
-            # The auth_id reaches the browser only for the documented reconnect popup.
             if expired:
                 item["reconnectAuthId"] = stored["auth_id"]
+            if slug == "gmail":
+                item["sender"] = get_setting(user_id, "gmail_from") or ""
+                item["searchFlow"] = bool(get_flow_record(user_id, "gmail", "Search_Email_Messages"))
+                item["sendFlow"] = bool(get_flow_record(user_id, "gmail", "Send_Email"))
+            if slug == "telegram":
+                item["sendFlow"] = bool(get_flow_record(user_id, "telegram", "Send_Message"))
             result[slug] = item
         return jsonify({"connections": result})
     except Exception as exc:
@@ -739,9 +763,9 @@ def viasocket_connections_status():
 def viasocket_save_connected():
     if not _viasocket_owner_authorized():
         return jsonify({"error": "unauthorized"}), 401
-    from viasocket_http import (APP_CONFIG, OWNER_USER_ID, enable_app, find_enabled_app,
-                                get_connection, list_connections, save_connection, service_id_for,
-                                is_configured)
+    from viasocket_http import (APP_CONFIG, get_connection, list_connections, save_connection,
+                                service_id_for, is_configured)
+    from viasocket_automations import ensure_action_flow
     if not is_configured():
         return jsonify({"error": "viasocket_not_configured"}), 503
     body = request.get_json(silent=True) or {}
@@ -760,16 +784,64 @@ def viasocket_save_connected():
         previous = get_connection(user_id, slug)
         if previous and previous["auth_id"] != auth_id:
             return jsonify({"error": "disconnect_existing_account_first"}), 409
-        script_id = find_enabled_app(user_id, slug, auth_id) or enable_app(user_id, slug, auth_id)
         label = connection.get("connection_label") or ""
         if isinstance(label, (dict, list)):
             import json
             label = json.dumps(label, ensure_ascii=False)
-        save_connection(user_id, slug, auth_id, service_id, script_id, str(label)[:500])
+        save_connection(user_id, slug, auth_id, service_id, "", str(label)[:500])
+        if slug == "gmail":
+            ensure_action_flow(user_id, slug, "Search_Email_Messages", auth_id)
+        else:
+            ensure_action_flow(user_id, slug, "Send_Message", auth_id)
         return jsonify({"status": "connected", "app": slug}), 200
     except Exception as exc:
         app.logger.warning("viaSocket connection save failed: %s", type(exc).__name__)
-        return jsonify({"error": "connection_save_failed"}), 502
+        return jsonify({"error": "connection_save_or_flow_setup_failed"}), 502
+
+
+@app.get("/api/viasocket/options/gmail/from")
+def viasocket_gmail_sender_options():
+    if not _viasocket_owner_authorized():
+        return jsonify({"error": "unauthorized"}), 401
+    from viasocket_http import get_connection, get_setting, list_options, is_configured
+    if not is_configured():
+        return jsonify({"error": "viasocket_not_configured"}), 503
+    try:
+        record = get_connection(_viasocket_owner_id(), "gmail")
+        if not record:
+            return jsonify({"error": "gmail_not_connected"}), 409
+        data = list_options(_viasocket_owner_id(), "gmail", "Send_Email", record["auth_id"],
+                            "from", {}, "v57")
+        return jsonify({"options": data.get("options", []),
+                        "selected": get_setting(_viasocket_owner_id(), "gmail_from") or ""})
+    except Exception as exc:
+        app.logger.warning("viaSocket Gmail sender options failed: %s", type(exc).__name__)
+        return jsonify({"error": "gmail_sender_options_unavailable"}), 502
+
+
+@app.post("/api/viasocket/settings/gmail-from")
+def viasocket_save_gmail_sender():
+    if not _viasocket_owner_authorized():
+        return jsonify({"error": "unauthorized"}), 401
+    from viasocket_http import get_connection, list_options, set_setting, is_configured
+    from viasocket_automations import ensure_action_flow
+    if not is_configured():
+        return jsonify({"error": "viasocket_not_configured"}), 503
+    value = str((request.get_json(silent=True) or {}).get("value") or "").strip()
+    try:
+        user_id = _viasocket_owner_id()
+        record = get_connection(user_id, "gmail")
+        if not record:
+            return jsonify({"error": "gmail_not_connected"}), 409
+        data = list_options(user_id, "gmail", "Send_Email", record["auth_id"], "from", {}, "v57")
+        if not any(str(option.get("value")) == value for option in data.get("options", [])):
+            return jsonify({"error": "sender_must_be_selected_from_gmail_options"}), 400
+        set_setting(user_id, "gmail_from", value)
+        ensure_action_flow(user_id, "gmail", "Send_Email", record["auth_id"])
+        return jsonify({"status": "saved"}), 200
+    except Exception as exc:
+        app.logger.warning("viaSocket Gmail sender save failed: %s", type(exc).__name__)
+        return jsonify({"error": "gmail_sender_save_failed"}), 502
 
 
 @app.post("/api/viasocket/disconnect/<slug>")
@@ -777,7 +849,8 @@ def viasocket_disconnect(slug):
     if not _viasocket_owner_authorized():
         return jsonify({"error": "unauthorized"}), 401
     from viasocket_http import (APP_CONFIG, get_connection, list_flows, revoke_connection,
-                                set_flow_status, delete_connection_record, is_configured)
+                                set_flow_status, delete_connection_record, is_configured, _db_execute)
+    from viasocket_automations import pause_flows_for_connection
     if slug not in APP_CONFIG:
         return jsonify({"error": "unsupported_app"}), 404
     if not is_configured():
@@ -787,12 +860,14 @@ def viasocket_disconnect(slug):
         record = get_connection(user_id, slug)
         if not record:
             return jsonify({"status": "not_connected"}), 200
+        pause_flows_for_connection(user_id, slug)
         for flow in list_flows(user_id):
-            if flow.get("auth_id") == record["auth_id"] and flow.get("status") in ("active", "paused"):
+            if flow.get("auth_id") == record["auth_id"] and flow.get("status") == "active":
                 script_id = flow.get("id") or flow.get("script_id")
-                if script_id and flow.get("status") == "active":
+                if script_id:
                     set_flow_status(user_id, script_id, 2)
         revoke_connection(user_id, record["auth_id"])
+        _db_execute("DELETE FROM viasocket_flows WHERE user_id=? AND app_slug=?", (user_id, slug))
         delete_connection_record(user_id, slug)
         return jsonify({"status": "disconnected"}), 200
     except Exception as exc:
@@ -804,50 +879,67 @@ def viasocket_disconnect(slug):
 def viasocket_test_gmail():
     if not _viasocket_owner_authorized():
         return jsonify({"error": "unauthorized"}), 401
-    from viasocket_http import APP_CONFIG, get_connection, run_action, is_configured
+    from viasocket_automations import run_action_flow
+    from viasocket_http import is_configured
     if not is_configured():
         return jsonify({"error": "viasocket_not_configured"}), 503
     try:
-        record = get_connection(_viasocket_owner_id(), "gmail")
-        if not record:
-            return jsonify({"error": "gmail_not_connected"}), 409
-        result = run_action(
-            record["script_id"], "Search_Email_Messages",
+        result = run_action_flow(
+            _viasocket_owner_id(), "gmail", "Search_Email_Messages",
             {"search_mode": "manual", "query": ["subject"],
              "searchFields": {"subject": "Job Auto Apply"},
              "includeReplies": True, "pagination": {"maxResults": 5}},
-            APP_CONFIG["gmail"]["actions"]["Search_Email_Messages"]["version"],
         )
-        count = result.get("totalResults", 0) if isinstance(result, dict) else 0
+        data = result.get("data", result) if isinstance(result, dict) else {}
+        count = data.get("totalResults", 0) if isinstance(data, dict) else 0
         return jsonify({"status": "ok", "totalResults": int(count or 0)}), 200
     except Exception as exc:
         app.logger.warning("viaSocket Gmail test failed: %s", type(exc).__name__)
         return jsonify({"error": "gmail_test_failed"}), 502
 
 
+@app.post("/api/viasocket/test/gmail-send")
+def viasocket_test_gmail_send():
+    if not _viasocket_owner_authorized():
+        return jsonify({"error": "unauthorized"}), 401
+    from viasocket_automations import run_action_flow
+    from viasocket_http import get_setting, is_configured
+    if not is_configured():
+        return jsonify({"error": "viasocket_not_configured"}), 503
+    owner_email = (os.getenv("GMAIL_API_USER") or os.getenv("SMTP_USER") or "").strip()
+    sender = get_setting(_viasocket_owner_id(), "gmail_from")
+    if not owner_email or not sender:
+        return jsonify({"error": "owner_mailbox_or_sender_not_configured"}), 409
+    try:
+        run_action_flow(
+            _viasocket_owner_id(), "gmail", "Send_Email",
+            {"to": owner_email, "from": sender,
+             "subject": "Job Auto Apply — viaSocket test",
+             "messageBody": "Тестовое письмо подключения viaSocket Gmail. Это не отклик на вакансию."},
+        )
+        return jsonify({"status": "sent_to_owner"}), 200
+    except Exception as exc:
+        app.logger.warning("viaSocket Gmail send test failed: %s", type(exc).__name__)
+        return jsonify({"error": "gmail_send_test_failed"}), 502
+
+
 @app.post("/api/viasocket/test/telegram")
 def viasocket_test_telegram():
     if not _viasocket_owner_authorized():
         return jsonify({"error": "unauthorized"}), 401
-    from viasocket_http import (APP_CONFIG, OWNER_USER_ID, get_connection, run_action,
-                                set_setting, is_configured)
+    from viasocket_automations import run_action_flow
+    from viasocket_http import is_configured
     if not is_configured():
         return jsonify({"error": "viasocket_not_configured"}), 503
-    body = request.get_json(silent=True) or {}
-    chat = str(body.get("chat") or "").strip()
-    if not chat or len(chat) > 128:
-        return jsonify({"error": "personal_test_chat_required"}), 400
+    chat = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+    if not chat:
+        return jsonify({"error": "telegram_chat_id_not_configured"}), 409
     try:
-        record = get_connection(_viasocket_owner_id(), "telegram")
-        if not record:
-            return jsonify({"error": "telegram_not_connected"}), 409
-        run_action(
-            record["script_id"], "Send_Message",
+        run_action_flow(
+            _viasocket_owner_id(), "telegram", "Send_Message",
             {"chat": chat, "message_type": "text",
              "text_message": {"text": "Job Auto Apply: тестовое подключение viaSocket Telegram успешно."}},
-            APP_CONFIG["telegram"]["actions"]["Send_Message"]["version"],
         )
-        set_setting(OWNER_USER_ID, "telegram_test_chat_id", chat)
         return jsonify({"status": "sent"}), 200
     except Exception as exc:
         app.logger.warning("viaSocket Telegram test failed: %s", type(exc).__name__)
