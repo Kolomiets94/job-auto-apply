@@ -199,13 +199,17 @@ def run_action_flow(user_id: str, slug: str, action_key: str, input_data: dict) 
         payload = response.json()
     except ValueError:
         raise ViaSocketFlowError(f"viaSocket flow run failed (HTTP {response.status_code})")
-    if not response.ok or (isinstance(payload, dict) and (payload.get("success") is False or "error" in payload)):
+    result_data = payload.get("data") if isinstance(payload, dict) and "data" in payload else payload
+    step_failed = isinstance(result_data, dict) and (
+        result_data.get("success") is False or "error" in result_data
+    )
+    if not response.ok or step_failed or (isinstance(payload, dict) and payload.get("success") is False):
         try:
             set_flow_status(user_id, record["script_id"], 2)
         except Exception:
             pass
-        raise ViaSocketFlowError(str(payload.get("message") or
-                                     f"viaSocket flow run failed (HTTP {response.status_code})")[:240])
+        message = payload.get("message") if isinstance(payload, dict) else None
+        raise ViaSocketFlowError(str(message or f"viaSocket flow run failed (HTTP {response.status_code})")[:240])
     _db_execute(
         "UPDATE viasocket_flows SET status=?,updated_at=? WHERE user_id=? AND app_slug=? AND action_key=?",
         ("active", datetime.now(timezone.utc).isoformat(), user_id, slug, action_key),
