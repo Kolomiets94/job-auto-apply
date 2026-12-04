@@ -90,4 +90,5 @@ def test_trudvsem_discards_unrelated_titles_even_if_remote():
     ]}}
     with patch.object(job_sources, 'response', return_value=Mock(json=lambda: payload)):
         leads = job_sources.trudvsem()
-    assert [lead['url'] for lead in leads] == ['https://example.com/react']
+    assert {lead['url'] for lead in leads} == {'https://example.com/react'}
+    assert all(job_sources.DISCOVERY_ROLE_TITLE.search(lead['title']) for lead in leads)
