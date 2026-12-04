@@ -1,6 +1,8 @@
 """Conservative monthly salary policy for employment vacancies."""
 import re
 
+from entry_level import placement_is_paid
+
 # The user's working salary band applies uniformly to regular roles and paid placements.
 REGULAR_MIN_RUB = 60_000
 PLACEMENT_MIN_RUB = 60_000
@@ -58,7 +60,9 @@ def salary_decision(lead):
     combined = text + " " + salary_text
     floor = PLACEMENT_MIN_RUB if placement else REGULAR_MIN_RUB
     ceiling = PLACEMENT_MAX_RUB if placement else REGULAR_MAX_RUB
-    if placement and not salary:
+    # Unpaid or unconfirmed placements are not subject to the paid-placement salary band.
+    # Only a placement with explicit compensation is checked against that band.
+    if placement and not placement_is_paid(lead):
         return "eligible"
     currency, period, low, high = "", None, None, None
     if isinstance(salary, dict):
