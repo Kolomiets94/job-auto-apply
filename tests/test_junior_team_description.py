@@ -17,9 +17,13 @@ class JuniorDescriptionTests(unittest.TestCase):
             self.assertFalse(main.ok({'name': title}))
 
     def test_salary_floor_remains(self):
-        self.assertFalse(main.ok({'name': 'Junior React', 'salary': {'from': 30000, 'currency': 'RUB'}}))
+        self.assertFalse(main.ok({'name': 'Junior React', 'salary': {
+            'from': 30000, 'to': 30000, 'currency': 'RUB'}}))
+
+    def test_open_ended_salary_remains_for_manual_review(self):
+        self.assertTrue(main.ok({'name': 'Junior React', 'salary': {
+            'from': 30000, 'currency': 'RUB'}}))
 
 
 if __name__ == '__main__':
     unittest.main()
-
