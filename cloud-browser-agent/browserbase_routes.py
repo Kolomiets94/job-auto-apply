@@ -1,5 +1,9 @@
 import ipaddress
+import json
+import os
 import socket
+import urllib.error
+import urllib.request
 from urllib.parse import urlparse
 
 from flask import Blueprint, jsonify, request, render_template_string
@@ -11,8 +15,8 @@ BROWSER_PAGE = """<!doctype html><html lang="ru"><meta charset="utf-8"><meta nam
 <title>Бесплатный облачный браузер</title><style>body{font:16px system-ui;max-width:760px;margin:28px auto;padding:16px;color:#182033}input,button{font:inherit;padding:10px;box-sizing:border-box;width:100%;margin:6px 0}button{background:#225de6;color:white;border:0;border-radius:8px}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f6fb;padding:12px;border-radius:8px}small{color:#555}</style>
 <h1>Бесплатный облачный браузер</h1><form action="/logout" method="post"><button type="submit">Выйти</button></form><p>Открывает публичную страницу в Chromium на этом сервере и извлекает заголовок и текст. Не нажимает кнопки и не отправляет формы.</p>
 <label>Публичный URL</label><input id="url" type="url" value="https://example.com" required>
-<button id="run">Открыть страницу и извлечь текст</button><p id="status"></p><pre id="result"></pre>
-<script>document.getElementById('run').onclick=async()=>{const status=document.getElementById('status'),out=document.getElementById('result');status.textContent='Выполняю…';out.textContent='';try{const r=await fetch('/api/browser/inspect',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':document.querySelector("meta[name=csrf-token]")?.content||''},body:JSON.stringify({url:document.getElementById('url').value})});const d=await r.json();if(!r.ok)throw new Error(d.error||('HTTP '+r.status));out.textContent=JSON.stringify(d,null,2);status.textContent='Готово';}catch(e){status.textContent='Ошибка: '+e.message;}}</script></html>"""
+<button id="run">Открыть страницу и извлечь текст</button><button id="check" type="button">Проверить подключение BrowserAct</button><p id="status"></p><pre id="result"></pre>
+<script>document.getElementById('run').onclick=async()=>{const status=document.getElementById('status'),out=document.getElementById('result');status.textContent='Выполняю…';out.textContent='';try{const r=await fetch('/api/browser/inspect',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':document.querySelector("meta[name=csrf-token]")?.content||''},body:JSON.stringify({url:document.getElementById('url').value})});const d=await r.json();if(!r.ok)throw new Error(d.error||('HTTP '+r.status));out.textContent=JSON.stringify(d,null,2);status.textContent='Готово';}catch(e){status.textContent='Ошибка: '+e.message;}};document.getElementById('check').onclick=async()=>{const status=document.getElementById('status'),out=document.getElementById('result');status.textContent='Проверяю BrowserAct…';out.textContent='';try{const r=await fetch('/api/browseract/workflows');const d=await r.json();if(!r.ok)throw new Error(d.error||('HTTP '+r.status));out.textContent=JSON.stringify(d,null,2);status.textContent='BrowserAct подключён';}catch(e){status.textContent='Ошибка BrowserAct: '+e.message;}}</script></html>"""
 
 
 def _validate_public_url(value):
@@ -65,3 +69,49 @@ def inspect_public_page():
         return jsonify(error=str(exc)), 400
     except Exception as exc:
         return jsonify(error="Ошибка браузера. Проверь логи Render.", details=str(exc)[:400]), 502
+
+
+def _browseract_request(path, method="GET", payload=None):
+    api_key = os.getenv("BROWSERACT_API_KEY")
+    if not api_key:
+        raise RuntimeError("На Render не задан BROWSERACT_API_KEY.")
+    url = "https://api.browseract.com" + path
+    body = None if payload is None else json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=body,
+        method=method,
+        headers={
+            "Authorization": "Bearer " + api_key,
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=25) as response:
+            raw = response.read().decode("utf-8")
+            return json.loads(raw) if raw else {}
+    except urllib.error.HTTPError as exc:
+        details = exc.read().decode("utf-8", errors="replace")[:500]
+        raise RuntimeError("BrowserAct API вернул HTTP " + str(exc.code) + ": " + details)
+    except urllib.error.URLError as exc:
+        raise RuntimeError("Не удалось связаться с BrowserAct API: " + str(exc.reason))
+
+
+@browserbase_bp.get("/api/browseract/workflows")
+def browseract_workflows():
+    try:
+        data = _browseract_request("/v2/workflow/list-workflows?page=1&limit=100")
+        items = data.get("items", []) if isinstance(data, dict) else []
+        return jsonify(
+            connected=True,
+            total=data.get("total_count", len(items)),
+            workflows=[
+                {"id": item.get("id"), "name": item.get("name"), "description": item.get("description")}
+                for item in items
+            ],
+        )
+    except RuntimeError as exc:
+        message = str(exc)
+        status = 503 if "не задан BROWSERACT_API_KEY" in message else 502
+        return jsonify(connected=False, error=message), status
