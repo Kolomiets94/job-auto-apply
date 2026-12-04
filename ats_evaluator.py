@@ -282,19 +282,18 @@ def review_lead(lead, resume_text):
     score = round(sum(weight * ratio for weight, ratio in components))
 
     # A high keyword-overlap score must never override a missing target-role match.
-    # Otherwise non-frontend roles (e.g. marketing/customer-success managers) can
-    # appear as strong matches merely because their descriptions mention web skills.
+    # Otherwise non-frontend roles can appear as strong matches because their descriptions mention web skills.
     if score >= 80 and role_match and not hard_gaps:
         verdict = "strong_match"
         recruiter_note = "Резюме выглядит релевантным по целевой роли; проверь проекты и требования."
     elif score >= 60 or (score >= 80 and not role_match):
-        verdict = "review"
         recruiter_note = (
             "Есть текстовое совпадение, но название вакансии не подтверждает целевую Frontend/React роль; "
             "проверь профиль вручную."
             if not role_match else
             "Есть совпадение по профилю, но рекрутеру стоит проверить отмеченные пробелы."
         )
+        verdict = "review"
     else:
         verdict = "weak_match"
         recruiter_note = "По опубликованным данным совпадение ограниченное."

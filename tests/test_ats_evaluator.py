@@ -79,7 +79,7 @@ def test_filter_report_keeps_internal_reasons_separate():
             "title": "Junior React Frontend Developer",
             "source": "hh",
             "experience": "Без опыта",
-            "salary": {"from": 49000, "currency": "RUR"},
+            "salary": {"from": 49000, "to": 49000, "currency": "RUR"},
             "description": "Удалённая работа. React, TypeScript.",
         },
     ]
@@ -105,6 +105,7 @@ def test_required_missing_skills_are_separated_from_general_gaps():
     )
     assert "node.js" in reviewed["ats_required_missing_keywords"]
     assert "react" not in reviewed["ats_required_missing_keywords"]
+
 
 
 def test_non_frontend_role_cannot_receive_strong_ats_verdict_from_keyword_overlap():

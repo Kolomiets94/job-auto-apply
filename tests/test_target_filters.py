@@ -15,17 +15,17 @@ def test_accepts_explicit_one_year_frontend_and_rejects_higher_experience():
     assert not rank_lead({**base, "experience": "от 1 года", "title": "Middle Frontend React Developer"})["eligible"]
 
 
-def test_all_internships_are_included_regardless_of_payment_confirmation():
+def test_internships_are_included_without_salary_or_within_zero_to_50000():
     lead = {"source": "hh", "title": "Junior React internship", "description": "React", "work_mode": "REMOTE"}
     unknown = rank_lead(lead)
     assert unknown["eligible"] and not unknown["salary_review_required"]
     unpaid = rank_lead({**lead, "description": "Unpaid internship. React",
-                        "salary": {"from": 0, "currency": "RUB"}})
+                        "salary": {"from": 0, "to": 0, "currency": "RUB"}})
     assert unpaid["eligible"] and not unpaid["salary_review_required"]
     paid = rank_lead({**lead, "description": "Paid internship. React",
-                      "salary": {"from": 50000, "currency": "RUB"}})
+                      "salary": {"from": 50000, "to": 50000, "currency": "RUB"}})
     assert paid["eligible"] and not paid["salary_review_required"]
-    above_cap = rank_lead({**lead, "salary": {"from": 50001, "currency": "RUB"}})
+    above_cap = rank_lead({**lead, "salary": {"from": 50001, "to": 50001, "currency": "RUB"}})
     assert not above_cap["eligible"]
 
 
@@ -193,3 +193,16 @@ def test_regular_junior_salary_ceiling_is_70000_rub():
     above = rank_lead({**base, "salary": {"from": 70001, "to": 70001, "currency": "RUB", "period": "month"}})
     assert within["eligible"]
     assert not above["eligible"]
+
+
+def test_regular_junior_salary_floor_is_50000_rub():
+    base = {
+        "source": "hh",
+        "title": "Junior React Developer",
+        "description": "React TypeScript",
+        "work_mode": "REMOTE",
+    }
+    below = rank_lead({**base, "salary": {"from": 49999, "to": 49999, "currency": "RUB"}})
+    at_floor = rank_lead({**base, "salary": {"from": 50000, "to": 50000, "currency": "RUB"}})
+    assert not below["eligible"]
+    assert at_floor["eligible"]
