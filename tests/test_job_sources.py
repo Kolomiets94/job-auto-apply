@@ -65,3 +65,29 @@ def test_explicit_apply_email_is_extracted_but_generic_contact_is_not():
     assert job_sources.explicit_application_email(
         'Send your resume to jobs@example.org for this position'
     ) == 'jobs@example.org'
+
+
+def test_habr_rss_keeps_only_remote_target_role_titles():
+    xml = b"""<rss><channel>
+      <item><title>Junior React Frontend Developer</title><link>https://example.com/react</link><description>Remote position</description></item>
+      <item><title>SEO Manager</title><link>https://example.com/seo</link><description>Remote position</description></item>
+      <item><title>QA Tester</title><link>https://example.com/qa</link><description>Remote position</description></item>
+      <item><title>Frontend Developer</title><link>https://example.com/office</link><description>Office only</description></item>
+    </channel></rss>"""
+    with patch.object(job_sources, 'response', return_value=Mock(content=xml)):
+        leads = job_sources.habr_career()
+    assert [lead['url'] for lead in leads] == [
+        'https://example.com/react', 'https://example.com/qa'
+    ]
+
+
+def test_trudvsem_discards_unrelated_titles_even_if_remote():
+    payload = {'results': {'vacancies': [
+        {'vacancy': {'job-name': 'SEO Manager', 'vac_url': 'https://example.com/seo',
+                     'duty': 'удалённая работа', 'requirements': 'SEO'}},
+        {'vacancy': {'job-name': 'Junior React Frontend', 'vac_url': 'https://example.com/react',
+                     'duty': 'удалённая работа', 'requirements': 'React TypeScript'}},
+    ]}}
+    with patch.object(job_sources, 'response', return_value=Mock(json=lambda: payload)):
+        leads = job_sources.trudvsem()
+    assert [lead['url'] for lead in leads] == ['https://example.com/react']
