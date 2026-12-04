@@ -108,6 +108,12 @@ def arbeitnow():
             for v in data.get('data', []) if v.get('remote') and v.get('url')]
 
 
+DISCOVERY_ROLE_TITLE = re.compile(
+    r"(?:\\bfront[ -]?end\\b|\\breact\\b|\\bhtml\\s*/\\s*css\\b|\\bui developer\\b|\\bqa\\b|\\btester\\b|\\btesting\\b|тестировщик|тестировщица)",
+    re.I,
+)
+
+
 def feed(source, url, language):
     root = ET.fromstring(response(url).content)
     out = []
@@ -117,6 +123,8 @@ def feed(source, url, language):
         # Habr RSS includes onsite positions; keep only explicitly remote ones.
         text = clean(desc).lower()
         if source == 'habr_career' and not any(s in text for s in ('удалён', 'удален', 'remote')):
+            continue
+        if source == 'habr_career' and not DISCOVERY_ROLE_TITLE.search(clean(item.findtext('title'))):
             continue
         if link:
             out.append(job(source, item.findtext('title'), link, desc,
@@ -141,6 +149,8 @@ def trudvsem():
             v = wrapper.get('vacancy', wrapper)
             desc = ' '.join(str(v.get(k) or '') for k in ('duty', 'requirements', 'requirement', 'schedule', 'employment'))
             if not any(s in clean(desc).lower() for s in ('удалён', 'удален', 'дистанцион', 'remote')):
+                continue
+            if not DISCOVERY_ROLE_TITLE.search(clean(v.get('job-name'))):
                 continue
             url = v.get('vac_url')
             if not url:
