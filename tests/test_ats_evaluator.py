@@ -105,3 +105,28 @@ def test_required_missing_skills_are_separated_from_general_gaps():
     )
     assert "node.js" in reviewed["ats_required_missing_keywords"]
     assert "react" not in reviewed["ats_required_missing_keywords"]
+
+
+
+def test_non_frontend_role_cannot_receive_strong_ats_verdict_from_keyword_overlap():
+    resume = (
+        "Junior Frontend Developer. React, TypeScript, JavaScript, HTML, CSS, "
+        "Redux Toolkit, REST API, Git. Personal projects with CRUD and API integration."
+    )
+    for title in (
+        "Senior Ads & SEO Manager (Full-Time, Remote)",
+        "Customer Solutions Manager",
+    ):
+        reviewed = review_lead(
+            {
+                "title": title,
+                "description": (
+                    "Remote full-time role. Work with customers and digital products. "
+                    "React, JavaScript, TypeScript, HTML, CSS, REST API and Git."
+                ),
+            },
+            resume,
+        )
+        assert reviewed["ats_role_match"] is False
+        assert reviewed["ats_verdict"] != "strong_match"
+        assert "не подтверждает целевую Frontend/React роль" in reviewed["ats_recruiter_note"]
