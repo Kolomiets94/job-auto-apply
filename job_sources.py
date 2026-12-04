@@ -102,7 +102,7 @@ def remotive():
 
 
 ARBEITNOW_TARGET_TITLE = re.compile(
-    r"(?:\\bfront[ -]?end\\b|\\breact\\b|\\bhtml\\s*/\\s*css\\b|\\bui developer\\b)",
+    r"(?:\bfront[ -]?end\b|\breact\b|\bhtml\s*/\s*css\b|\bui developer\b)",
     re.I,
 )
 
