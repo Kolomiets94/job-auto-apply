@@ -65,3 +65,28 @@ def test_explicit_apply_email_is_extracted_but_generic_contact_is_not():
     assert job_sources.explicit_application_email(
         'Send your resume to jobs@example.org for this position'
     ) == 'jobs@example.org'
+
+
+
+def test_weworkremotely_filters_broad_rss_to_frontend_roles():
+    xml = b"""<?xml version="1.0"?>
+    <rss><channel>
+      <item><title>Senior Ads &amp; SEO Manager (Full-Time, Remote)</title>
+        <link>https://weworkremotely.com/remote-jobs/ads-manager</link>
+        <description>Manage marketing campaigns</description></item>
+      <item><title>Customer Solutions Manager</title>
+        <link>https://weworkremotely.com/remote-jobs/customer-solutions</link>
+        <description>Support customers</description></item>
+      <item><title>Junior React Frontend Developer</title>
+        <link>https://weworkremotely.com/remote-jobs/junior-react</link>
+        <description>Build React interfaces</description></item>
+      <item><title>HTML/CSS Developer</title>
+        <link>https://weworkremotely.com/remote-jobs/html-css</link>
+        <description>Build responsive pages</description></item>
+    </channel></rss>"""
+    with patch.object(job_sources, 'response', return_value=Mock(content=xml)):
+        leads = job_sources.weworkremotely()
+    assert [lead["title"] for lead in leads] == [
+        "Junior React Frontend Developer",
+        "HTML/CSS Developer",
+    ]
