@@ -129,7 +129,13 @@ def habr_career():
 
 
 def weworkremotely():
-    return feed('weworkremotely', 'https://weworkremotely.com/remote-jobs.rss', 'en')
+    """Collect only clearly frontend/web-development roles from the broad WWR RSS feed."""
+    leads = feed('weworkremotely', 'https://weworkremotely.com/remote-jobs.rss', 'en')
+    role_pattern = re.compile(
+        r"(?:\bfront[ -]?end\b|\breact\b|\bhtml\s*/\s*css\b|\bui developer\b)",
+        re.I,
+    )
+    return [lead for lead in leads if role_pattern.search(str(lead.get('title') or ''))]
 
 
 def trudvsem():
