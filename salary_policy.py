@@ -1,11 +1,11 @@
 """Conservative monthly salary policy for employment vacancies."""
 import re
 
-# The user's working salary band applies uniformly to regular roles and paid placements.
-REGULAR_MIN_RUB = 60_000
-PLACEMENT_MIN_RUB = 60_000
-REGULAR_MAX_RUB = 80_000
-PLACEMENT_MAX_RUB = 80_000
+# Documented user policy: placements 0–50k; regular Junior roles 50–70k.
+REGULAR_MIN_RUB = 50_000
+PLACEMENT_MIN_RUB = 0
+REGULAR_MAX_RUB = 70_000
+PLACEMENT_MAX_RUB = 50_000
 _UNPAID = re.compile(r"\bunpaid\b|\bnon[- ]paid\b|\bwithout (?:pay|compensation)\b|неоплачиваем\w*|без\s+оплаты|оплата\s+не\s+предусмотрена|не\s+оплачива", re.I)
 _AMOUNT = re.compile(r"(?P<amount>\d[\d\s\u00a0]*(?:[.,]\d+)?)\s*(?P<currency>₽|руб(?:лей|ля|ль)?\.?|RUB|RUR|USD|\$|EUR|€)", re.I)
 
@@ -39,10 +39,11 @@ def _number(value, allow_zero=False):
 def salary_decision(lead):
     """Return eligible, rejected, or manual_review for a job's salary.
 
-    Explicit salary intervals are accepted when they overlap the configured
-    60,000–80,000 RUB monthly working band. Missing interval endpoints are
-    treated as unbounded; wholly out-of-band intervals are rejected.
-    Unknown salary remains permissive for placements and manual-review for
+    Explicit salary intervals are accepted when fully inside the relevant
+    monthly RUB band: 0–50,000 for placements and 50,000–70,000 for Junior.
+    Missing interval endpoints are treated as unbounded; partially overlapping
+    intervals require manual review, and wholly out-of-band intervals reject.
+    Missing salary is allowed for placements and sent to manual review for
     regular vacancies.
     """
     title = str(lead.get("title") or lead.get("name") or "")
