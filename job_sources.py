@@ -109,7 +109,7 @@ def arbeitnow():
 
 
 DISCOVERY_ROLE_TITLE = re.compile(
-    r"(?:\\bfront[ -]?end\\b|\\breact\\b|\\bhtml\\s*/\\s*css\\b|\\bui developer\\b|\\bqa\\b|\\btester\\b|\\btesting\\b|тестировщик|тестировщица)",
+    r"(?:\bfront[ -]?end\b|\breact\b|\bhtml\s*/\s*css\b|\bui developer\b|\bqa\b|\btester\b|\btesting\b|тестировщик|тестировщица)",
     re.I,
 )
 
