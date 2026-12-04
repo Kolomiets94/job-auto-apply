@@ -101,11 +101,20 @@ def remotive():
     return out
 
 
+ARBEITNOW_TARGET_TITLE = re.compile(
+    r"(?:\bfront[ -]?end\b|\breact\b|\bhtml\s*/\s*css\b|\bui developer\b)",
+    re.I,
+)
+
+
 def arbeitnow():
+    """Keep remote listings whose titles explicitly identify a frontend role."""
     data = response('https://www.arbeitnow.com/api/job-board-api').json()
     return [job('arbeitnow', v.get('title'), v.get('url'), v.get('description'),
                 company=v.get('company_name'), location=v.get('location'), language='en')
-            for v in data.get('data', []) if v.get('remote') and v.get('url')]
+            for v in data.get('data', [])
+            if v.get('remote') and v.get('url')
+            and ARBEITNOW_TARGET_TITLE.search(clean(v.get('title')))]
 
 
 def feed(source, url, language):
