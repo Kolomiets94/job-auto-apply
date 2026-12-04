@@ -142,6 +142,7 @@ def weworkremotely():
 
 def trudvsem():
     out = []
+    seen = set()
     for query in ('junior frontend', 'верстальщик', 'junior тестировщик',
                   'стажер frontend', 'практикант верстальщик', 'стажер тестировщик'):
         data = response('https://opendata.trudvsem.ru/api/v1/vacancies', text=query, limit=100, offset=0).json()
@@ -153,8 +154,9 @@ def trudvsem():
             if not DISCOVERY_ROLE_TITLE.search(clean(v.get('job-name'))):
                 continue
             url = v.get('vac_url')
-            if not url:
+            if not url or url in seen:
                 continue
+            seen.add(url)
             out.append(job('trudvsem', v.get('job-name'), url, desc,
                            company=(v.get('company') or {}).get('name'), language='ru',
                            apply_email=next((c.get('contact_value') for c in v.get('contact_list', [])
