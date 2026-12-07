@@ -176,12 +176,18 @@ def build_manual_review_report(leads, limit=15):
     candidates.sort(key=lambda item: (item["score"], item["manual_review"]), reverse=True)
     manual_count = sum(item["manual_review"] for item in candidates)
     strong_count = sum(item["score"] >= 80 for item in candidates)
+    from collections import Counter
+    reason_counts = Counter(item["reason"] for item in candidates if item["manual_review"])
     lines = [
         "РУЧНАЯ ПРОВЕРКА: ПОГРАНИЧНЫЕ И СИЛЬНЫЕ ATS-ВАКАНСИИ",
         f"Найдено кандидатов для просмотра: {len(candidates)} "
         f"(пограничных: {manual_count}; ATS 80+: {strong_count}).",
-        "Все вакансии в списке остаются исключёнными из автоматических откликов.",
+        "Это отдельная очередь проверки: вакансии НЕ считаются подходящими и НЕ передаются в автоотклик.",
     ]
+    if reason_counts:
+        lines.append("Почему попали в ручную проверку: " + "; ".join(
+            f"{reason} — {count}" for reason, count in reason_counts.most_common(5)
+        ) + ".")
     if not candidates:
         lines.append("В этой выборке таких вакансий нет.")
         return "\n".join(lines)
