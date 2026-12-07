@@ -152,3 +152,30 @@ def test_manual_review_report_keeps_borderline_junior_out_of_auto_apply():
     assert "НЕ считаются подходящими" in report
     assert "not Junior or 0-3 years" in report
     assert "https://hh.ru/vacancy/123456" in report
+
+
+
+def test_filter_report_includes_sample_titles_for_first_fired_reasons():
+    from ats_evaluator import build_filter_report
+
+    leads = [
+        {
+            "title": "Senior React Frontend Engineer",
+            "source": "hh",
+            "experience": "от 5 лет",
+            "description": "Удалённая работа. React, TypeScript.",
+            "work_mode": "REMOTE",
+        },
+        {
+            "title": "Junior React Frontend Developer",
+            "source": "hh",
+            "experience": "Без опыта",
+            "description": "Удалённая работа. React, TypeScript.",
+            "work_mode": "REMOTE",
+        },
+    ]
+
+    report = build_filter_report(leads)
+
+    assert "Примеры названий:" in report
+    assert "Senior React Frontend Engineer" in report

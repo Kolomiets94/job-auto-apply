@@ -336,13 +336,19 @@ def build_filter_report(leads):
         )
 
     reasons = Counter()
+    examples = {}
     passed = 0
     for lead in items:
         decision = rank_lead(lead)
         if decision.get("eligible"):
             passed += 1
         else:
-            reasons[str(decision.get("rank_reason") or "unknown")] += 1
+            reason = str(decision.get("rank_reason") or "unknown")
+            reasons[reason] += 1
+            title = " ".join(str(lead.get("title") or "Без названия").split())[:100]
+            bucket = examples.setdefault(reason, [])
+            if title not in bucket and len(bucket) < 3:
+                bucket.append(title)
 
     labels = {
         "internship/trainee excluded": "Стажировка/trainee исключена текущими правилами",
@@ -391,6 +397,9 @@ def build_filter_report(leads):
         for number, (reason, count) in enumerate(reasons.most_common(8), 1):
             label = labels.get(reason, reason)
             lines.append(f"{number}. {label} — {count} вакансий ({count * 100.0 / len(items):.1f}%).")
+            sample_titles = examples.get(reason, [])
+            if sample_titles:
+                lines.append("   Примеры названий: " + " | ".join(sample_titles) + ".")
     lines.extend([
         "",
         "Как трактовать результат:",
