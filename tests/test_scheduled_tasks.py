@@ -120,3 +120,40 @@ def test_old_hourly_task_is_superseded_before_claim(monkeypatch, tmp_path):
     status = tasks.scheduled_task_status("2026-12-07T09")
     assert status["status"] == "superseded"
     assert "expired hourly report" in status["last_error"]
+
+
+def test_expired_old_running_hourly_task_is_superseded_before_reclaim(monkeypatch, tmp_path):
+    _db_path(monkeypatch, tmp_path)
+    current = [datetime(2026, 12, 7, 9, 0, tzinfo=timezone.utc)]
+    monkeypatch.setattr(tasks, "_now", lambda: current[0])
+    assert tasks.enqueue_scheduled_task("2026-12-07T08") is True
+    first = tasks.claim_scheduled_task(worker_id="worker-a", lease_seconds=60)
+    assert first["attempts"] == 1
+
+    current[0] = datetime(2026, 12, 7, 12, 0, tzinfo=timezone.utc)
+    expired = (current[0] - timedelta(seconds=5)).isoformat()
+    with queue_store._db() as connection:
+        connection.execute(
+            "UPDATE hunter_run_tasks SET lease_until=? WHERE id=?",
+            (expired, "2026-12-07T08"),
+        )
+
+    assert tasks.claim_scheduled_task(worker_id="worker-b") is None
+    status = tasks.scheduled_task_status("2026-12-07T08")
+    assert status["status"] == "superseded"
+    assert status["attempts"] == 1
+    assert "expired lease" in status["last_error"]
+
+
+def test_stale_running_hourly_task_is_not_superseded_while_lease_is_live(monkeypatch, tmp_path):
+    _db_path(monkeypatch, tmp_path)
+    current = [datetime(2026, 12, 7, 9, 0, tzinfo=timezone.utc)]
+    monkeypatch.setattr(tasks, "_now", lambda: current[0])
+    assert tasks.enqueue_scheduled_task("2026-12-07T08") is True
+    tasks.claim_scheduled_task(worker_id="worker-a", lease_seconds=900)
+
+    current[0] = datetime(2026, 12, 7, 12, 0, tzinfo=timezone.utc)
+    assert tasks.claim_scheduled_task(worker_id="worker-b") is None
+    status = tasks.scheduled_task_status("2026-12-07T08")
+    assert status["status"] == "running"
+    assert status["worker_id"] if "worker_id" in status else True

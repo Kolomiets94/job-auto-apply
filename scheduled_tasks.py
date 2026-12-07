@@ -56,17 +56,23 @@ def _supersede_obsolete_hourly_tasks(connection, now=None):
     """Coalesce stale hourly reports while preserving manual tasks and active runs."""
     now = now or _now()
     rows = connection.execute(
-        "SELECT id,status FROM hunter_run_tasks"
+        "SELECT id,status,lease_until FROM hunter_run_tasks"
     ).fetchall()
     slots = [_hourly_slot(row[0]) for row in rows]
     latest_slot = max((slot for slot in slots if slot is not None), default=None)
     cutoff = now - MAX_HOURLY_TASK_AGE
     now_text = _iso(now)
-    for task_id, status in rows:
+    for task_id, status, lease_until in rows:
         slot = _hourly_slot(task_id)
-        if status == "pending" and slot is not None and (
-            (latest_slot is not None and slot < latest_slot) or slot < cutoff
-        ):
+        if slot is None:
+            continue
+        stale = (latest_slot is not None and slot < latest_slot) or slot < cutoff
+        if not stale:
+            continue
+
+        # Never interrupt a live worker. A crashed hourly run is superseded
+        # only after its lease expires, before claim_scheduled_task can reclaim it.
+        if status == "pending":
             connection.execute(
                 """UPDATE hunter_run_tasks
                    SET status='superseded',updated_at=?,lease_until=NULL,
@@ -74,6 +80,20 @@ def _supersede_obsolete_hourly_tasks(connection, now=None):
                    WHERE id=? AND status='pending'""",
                 (now_text, "superseded by a newer or expired hourly report", task_id),
             )
+        elif status == "running" and lease_until:
+            try:
+                lease_expired = datetime.fromisoformat(lease_until) <= now
+            except (TypeError, ValueError):
+                lease_expired = False
+            if lease_expired:
+                connection.execute(
+                    """UPDATE hunter_run_tasks
+                       SET status='superseded',updated_at=?,lease_until=NULL,
+                           worker_id=NULL,last_error=?
+                       WHERE id=? AND status='running' AND lease_until<=?""",
+                    (now_text, "superseded after expired lease; hourly report is stale",
+                     task_id, now_text),
+                )
 
 
 def enqueue_scheduled_task(task_id, payload=None):

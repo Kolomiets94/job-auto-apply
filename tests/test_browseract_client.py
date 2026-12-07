@@ -72,3 +72,22 @@ def test_wait_for_task_returns_when_human_interaction_pauses_workflow():
 
     assert result["status"] == "paused"
     assert result["id"] == "task-paused"
+
+
+def test_wait_for_task_polls_through_pausing_until_paused(monkeypatch):
+    client = BrowserActClient("test-key", session=FakeSession())
+    statuses = iter(["pausing", "paused"])
+    calls = []
+
+    def get_task(task_id):
+        status = next(statuses)
+        calls.append(status)
+        return {"id": task_id, "status": status}
+
+    client.get_task = get_task
+    monkeypatch.setattr("browseract_client.time.sleep", lambda _seconds: None)
+
+    result = client.wait_for_task("task-pausing", poll_interval=0.01, timeout=1)
+
+    assert calls == ["pausing", "paused"]
+    assert result["status"] == "paused"
