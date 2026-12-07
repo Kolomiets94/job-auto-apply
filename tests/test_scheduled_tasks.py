@@ -93,3 +93,28 @@ def test_summary_initializes_empty_queue(monkeypatch, tmp_path):
     _db_path(monkeypatch, tmp_path)
     summary = tasks.scheduled_task_summary()
     assert summary == {"total": 0, "status_counts": {}, "recent_tasks": []}
+
+
+
+def test_new_hourly_run_supersedes_older_pending_reports_but_preserves_manual(monkeypatch, tmp_path):
+    _db_path(monkeypatch, tmp_path)
+    assert tasks.enqueue_scheduled_task("2026-12-06T11") is True
+    assert tasks.enqueue_scheduled_task("manual:run-123") is True
+
+    assert tasks.enqueue_scheduled_task("2026-12-06T12") is True
+
+    assert tasks.scheduled_task_status("2026-12-06T11")["status"] == "superseded"
+    assert tasks.scheduled_task_status("2026-12-06T12")["status"] == "pending"
+    assert tasks.scheduled_task_status("manual:run-123")["status"] == "pending"
+
+
+def test_old_hourly_task_is_superseded_before_claim(monkeypatch, tmp_path):
+    _db_path(monkeypatch, tmp_path)
+    fixed_now = datetime(2026, 12, 7, 12, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(tasks, "_now", lambda: fixed_now)
+    assert tasks.enqueue_scheduled_task("2026-12-07T09") is True
+
+    assert tasks.claim_scheduled_task(worker_id="worker-a") is None
+    status = tasks.scheduled_task_status("2026-12-07T09")
+    assert status["status"] == "superseded"
+    assert "expired hourly report" in status["last_error"]
