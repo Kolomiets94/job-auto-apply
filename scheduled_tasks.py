@@ -12,6 +12,7 @@ from datetime import datetime, timezone, timedelta
 from queue_store import _db
 
 MAX_ATTEMPTS = 5
+MAX_HOURLY_TASK_AGE = timedelta(minutes=90)
 
 
 def _now():
@@ -43,12 +44,45 @@ def ensure_scheduled_task_table():
         )
 
 
+def _hourly_slot(task_id):
+    """Parse scheduler-generated UTC hour IDs; manual IDs are intentionally excluded."""
+    try:
+        return datetime.strptime(str(task_id), "%Y-%m-%dT%H").replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return None
+
+
+def _supersede_obsolete_hourly_tasks(connection, now=None):
+    """Coalesce stale hourly reports while preserving manual tasks and active runs."""
+    now = now or _now()
+    rows = connection.execute(
+        "SELECT id,status FROM hunter_run_tasks"
+    ).fetchall()
+    slots = [_hourly_slot(row[0]) for row in rows]
+    latest_slot = max((slot for slot in slots if slot is not None), default=None)
+    cutoff = now - MAX_HOURLY_TASK_AGE
+    now_text = _iso(now)
+    for task_id, status in rows:
+        slot = _hourly_slot(task_id)
+        if status == "pending" and slot is not None and (
+            (latest_slot is not None and slot < latest_slot) or slot < cutoff
+        ):
+            connection.execute(
+                """UPDATE hunter_run_tasks
+                   SET status='superseded',updated_at=?,lease_until=NULL,
+                       worker_id=NULL,last_error=?
+                   WHERE id=? AND status='pending'""",
+                (now_text, "superseded by a newer or expired hourly report", task_id),
+            )
+
+
 def enqueue_scheduled_task(task_id, payload=None):
-    """Idempotently persist a task. Returns True only for a newly inserted task."""
+    """Idempotently persist a task and coalesce obsolete hourly reports."""
     if not task_id or len(str(task_id)) > 200:
         raise ValueError("invalid task id")
     ensure_scheduled_task_table()
-    now = _iso(_now())
+    now_dt = _now()
+    now = _iso(now_dt)
     encoded = json.dumps(payload or {}, ensure_ascii=False, separators=(",", ":"))
     with _db() as connection:
         result = connection.execute(
@@ -58,6 +92,7 @@ def enqueue_scheduled_task(task_id, payload=None):
                ON CONFLICT (id) DO NOTHING""",
             (str(task_id), encoded, now, now),
         )
+        _supersede_obsolete_hourly_tasks(connection, now_dt)
         return result.rowcount == 1
 
 
@@ -70,6 +105,7 @@ def claim_scheduled_task(worker_id=None, lease_seconds=900):
     lease_text = _iso(now + timedelta(seconds=max(30, int(lease_seconds))))
     if os.getenv("DATABASE_URL", "").strip():
         with _db() as connection:
+            _supersede_obsolete_hourly_tasks(connection, now)
             row = connection.execute(
                 """WITH candidate AS (
                        SELECT id FROM hunter_run_tasks
@@ -91,6 +127,7 @@ def claim_scheduled_task(worker_id=None, lease_seconds=900):
     else:
         with _db() as connection:
             connection.execute("BEGIN IMMEDIATE")
+            _supersede_obsolete_hourly_tasks(connection, now)
             row = connection.execute(
                 """SELECT id,payload,attempts FROM hunter_run_tasks
                    WHERE attempts < ? AND (
