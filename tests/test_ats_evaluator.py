@@ -130,3 +130,52 @@ def test_non_frontend_role_cannot_receive_strong_ats_verdict_from_keyword_overla
         assert reviewed["ats_role_match"] is False
         assert reviewed["ats_verdict"] != "strong_match"
         assert "не подтверждает целевую Frontend/React роль" in reviewed["ats_recruiter_note"]
+
+
+
+def test_manual_review_report_keeps_borderline_junior_out_of_auto_apply():
+    from ats_evaluator import build_manual_review_report
+
+    lead = {
+        "title": "Frontend Developer",
+        "source": "hh",
+        "url": "https://hh.ru/vacancy/123456",
+        "description": "Удалённая работа. React, TypeScript.",
+        "experience": "",
+        "ats_score": 66,
+        "ats_verdict": "review",
+    }
+
+    report = build_manual_review_report([lead])
+
+    assert "отдельная очередь проверки" in report
+    assert "НЕ считаются подходящими" in report
+    assert "not Junior or 0-3 years" in report
+    assert "https://hh.ru/vacancy/123456" in report
+
+
+
+def test_filter_report_includes_sample_titles_for_first_fired_reasons():
+    from ats_evaluator import build_filter_report
+
+    leads = [
+        {
+            "title": "Senior React Frontend Engineer",
+            "source": "hh",
+            "experience": "от 5 лет",
+            "description": "Удалённая работа. React, TypeScript.",
+            "work_mode": "REMOTE",
+        },
+        {
+            "title": "Junior React Frontend Developer",
+            "source": "hh",
+            "experience": "Без опыта",
+            "description": "Удалённая работа. React, TypeScript.",
+            "work_mode": "REMOTE",
+        },
+    ]
+
+    report = build_filter_report(leads)
+
+    assert "Примеры названий:" in report
+    assert "Senior React Frontend Engineer" in report

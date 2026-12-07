@@ -18,6 +18,8 @@ from ats_conditions import assess_job_conditions
 from profit_ranker import rank_leads, rank_lead, FREELANCE_SOURCES, ROLE_PRIORITY, _role_category, _work_mode
 from ranker_diagnostics import classify_rank_reason
 from proposal_writer import make_proposal
+from browseract_review import review_with_browseract
+from browseract_discovery import discover_with_browseract
 from application_dispatcher import dispatch
 from application_approval import live_applications_approved
 from queue_store import enqueue, enqueue_many, set_state, submitted_today, submitted_this_week, was_submitted, queued_leads, save_outreach_drafts, list_outreach, build_outcome_feedback_report
@@ -447,8 +449,12 @@ def run(force_dry_run=False):
 
     # First discover, enrich and rank employment vacancies only. Do not spend
     # requests on freelance marketplaces while any suitable job vacancy exists.
-    fresh_jobs = [lead for lead in collect_all()
-                  if not is_freelance(lead) and is_new_publication(lead)]
+    collected_jobs = collect_all()
+    discovered_jobs = discover_with_browseract(QUERIES)
+    fresh_jobs = _deduplicate_leads([
+        lead for lead in [*collected_jobs, *discovered_jobs]
+        if not is_freelance(lead) and is_new_publication(lead)
+    ])
     enqueue_many(fresh_jobs)
     queued = queued_leads(limit=1000)
     merged_jobs = {_lead_key(lead): lead for lead in queued if not is_freelance(lead)}
@@ -457,6 +463,8 @@ def run(force_dry_run=False):
     enriched_jobs = _enrich_with_progress(
         job_candidates, enrich_lead, stage="jobs", max_workers=3
     )
+    # Optional BrowserAct page review; disabled unless explicitly configured.
+    enriched_jobs = review_with_browseract(enriched_jobs)
     enqueue_many(enriched_jobs)
     job_leads = apply_resume_matching([
         lead for lead in enriched_jobs

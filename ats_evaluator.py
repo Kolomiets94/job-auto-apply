@@ -176,12 +176,18 @@ def build_manual_review_report(leads, limit=15):
     candidates.sort(key=lambda item: (item["score"], item["manual_review"]), reverse=True)
     manual_count = sum(item["manual_review"] for item in candidates)
     strong_count = sum(item["score"] >= 80 for item in candidates)
+    from collections import Counter
+    reason_counts = Counter(item["reason"] for item in candidates if item["manual_review"])
     lines = [
         "РУЧНАЯ ПРОВЕРКА: ПОГРАНИЧНЫЕ И СИЛЬНЫЕ ATS-ВАКАНСИИ",
         f"Найдено кандидатов для просмотра: {len(candidates)} "
         f"(пограничных: {manual_count}; ATS 80+: {strong_count}).",
-        "Все вакансии в списке остаются исключёнными из автоматических откликов.",
+        "Это отдельная очередь проверки: вакансии НЕ считаются подходящими и НЕ передаются в автоотклик.",
     ]
+    if reason_counts:
+        lines.append("Почему попали в ручную проверку: " + "; ".join(
+            f"{reason} — {count}" for reason, count in reason_counts.most_common(5)
+        ) + ".")
     if not candidates:
         lines.append("В этой выборке таких вакансий нет.")
         return "\n".join(lines)
@@ -330,13 +336,19 @@ def build_filter_report(leads):
         )
 
     reasons = Counter()
+    examples = {}
     passed = 0
     for lead in items:
         decision = rank_lead(lead)
         if decision.get("eligible"):
             passed += 1
         else:
-            reasons[str(decision.get("rank_reason") or "unknown")] += 1
+            reason = str(decision.get("rank_reason") or "unknown")
+            reasons[reason] += 1
+            title = " ".join(str(lead.get("title") or "Без названия").split())[:100]
+            bucket = examples.setdefault(reason, [])
+            if title not in bucket and len(bucket) < 3:
+                bucket.append(title)
 
     labels = {
         "internship/trainee excluded": "Стажировка/trainee исключена текущими правилами",
@@ -385,6 +397,9 @@ def build_filter_report(leads):
         for number, (reason, count) in enumerate(reasons.most_common(8), 1):
             label = labels.get(reason, reason)
             lines.append(f"{number}. {label} — {count} вакансий ({count * 100.0 / len(items):.1f}%).")
+            sample_titles = examples.get(reason, [])
+            if sample_titles:
+                lines.append("   Примеры названий: " + " | ".join(sample_titles) + ".")
     lines.extend([
         "",
         "Как трактовать результат:",

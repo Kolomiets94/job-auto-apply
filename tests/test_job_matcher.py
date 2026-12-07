@@ -40,3 +40,34 @@ def test_ranker_rewards_resume_fit():
     strong = rank_lead({**base, "match_score": 90})
 
     assert strong["profit_score"] > weak["profit_score"]
+
+
+
+def test_java_does_not_match_javascript_substring():
+    matcher = JobMatcher()
+    resume = "Frontend developer with JavaScript, React and CSS"
+    lead = {
+        "title": "Java Developer",
+        "description": "Required Java, Spring and SQL",
+        "key_skills": ["Java", "Spring", "SQL"],
+    }
+
+    scored = matcher.score_lead(lead, resume)
+
+    assert "Java" not in scored["resume_skills_match"]
+    assert scored["match_score"] < 60
+
+
+def test_javascript_matches_as_its_own_skill():
+    matcher = JobMatcher()
+    resume = "Frontend developer: JavaScript, React, HTML and CSS"
+    lead = {
+        "title": "Junior JavaScript React Developer",
+        "description": "JavaScript and React",
+        "key_skills": ["JavaScript", "Java"],
+    }
+
+    scored = matcher.score_lead(lead, resume)
+
+    assert "JavaScript" in scored["resume_skills_match"]
+    assert "Java" not in scored["resume_skills_match"]
