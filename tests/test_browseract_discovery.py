@@ -23,9 +23,10 @@ def test_parse_browseract_discovery_rejects_bad_urls_and_missing_titles():
     assert jobs == []
 
 
-def test_discovery_disabled_by_default(monkeypatch):
+def test_discovery_disabled_by_default(monkeypatch, capsys):
     monkeypatch.delenv("BROWSERACT_DISCOVERY_ENABLED", raising=False)
     assert discover_with_browseract([("react", "React frontend")]) == []
+    assert "BROWSERACT_DISCOVERY_ENABLED is not 1" in capsys.readouterr().out
 
 
 def test_discovery_uses_search_query_input_and_normalizes_result(monkeypatch):
