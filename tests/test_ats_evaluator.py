@@ -105,3 +105,25 @@ def test_required_missing_skills_are_separated_from_general_gaps():
     )
     assert "node.js" in reviewed["ats_required_missing_keywords"]
     assert "react" not in reviewed["ats_required_missing_keywords"]
+
+
+
+def test_manual_review_report_keeps_borderline_junior_out_of_auto_apply():
+    from ats_evaluator import build_manual_review_report
+
+    lead = {
+        "title": "Frontend Developer",
+        "source": "hh",
+        "url": "https://hh.ru/vacancy/123456",
+        "description": "Удалённая работа. React, TypeScript.",
+        "experience": "",
+        "ats_score": 66,
+        "ats_verdict": "review",
+    }
+
+    report = build_manual_review_report([lead])
+
+    assert "отдельная очередь проверки" in report
+    assert "НЕ считаются подходящими" in report
+    assert "not Junior or 0-3 years" in report
+    assert "https://hh.ru/vacancy/123456" in report
