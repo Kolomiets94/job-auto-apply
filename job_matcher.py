@@ -3,6 +3,19 @@ from typing import List, Dict
 import aiohttp
 
 
+def _contains_skill(text: str, skill: str) -> bool:
+    """Match technology names as tokens, not arbitrary substrings (Java != JavaScript)."""
+    text = str(text or "").lower()
+    skill = str(skill or "").strip().lower()
+    if not skill:
+        return False
+    escaped = re.escape(skill)
+    # Technology names are separated by non-word characters. Keep +/# suffixes
+    # (C++, C#) part of the token and prevent matching inside longer names.
+    pattern = rf"(?<![a-z0-9_+#]){escaped}(?![a-z0-9_+#])"
+    return re.search(pattern, text) is not None
+
+
 class JobMatcher:
     """Resume-aware matcher that can work with or without an AI client."""
 
@@ -167,8 +180,8 @@ class JobMatcher:
             "react", "typescript", "javascript", "html", "css", "scss",
             "redux", "rest", "git", "figma", "python", "qa", "testing",
         ]
-        resume_skills = [s for s in tech_stack if s in resume_lower]
-        vacancy_skills = [s for s in tech_stack if s in haystack]
+        resume_skills = [s for s in tech_stack if _contains_skill(resume_lower, s)]
+        vacancy_skills = [s for s in tech_stack if _contains_skill(haystack, s)]
         shared = set(resume_skills) & set(vacancy_skills)
 
         skill_score = min(60, len(shared) * 12)
@@ -217,12 +230,12 @@ class JobMatcher:
     def _get_skills_match_sync(self, vacancy: Dict, resume_text: str) -> List[str]:
         resume_lower = resume_text.lower()
         required = vacancy.get("key_skills", []) or []
-        matched = [skill for skill in required if str(skill).lower() in resume_lower]
+        matched = [skill for skill in required if _contains_skill(resume_lower, str(skill))]
 
         if not matched:
             text = f"{vacancy.get('name', '')} {vacancy.get('description', '')}".lower()
             for skill in self._extract_skills(resume_text):
-                if skill in text:
+                if _contains_skill(text, skill):
                     matched.append(skill)
         return matched[:8]
 
@@ -235,7 +248,7 @@ class JobMatcher:
             "figma", "redux", "qa", "testing",
         ]
         lower = text.lower()
-        return [skill for skill in tech_stack if skill in lower]
+        return [skill for skill in tech_stack if _contains_skill(lower, skill)]
 
     def _format_salary(self, salary: Dict) -> str:
         parts = []
