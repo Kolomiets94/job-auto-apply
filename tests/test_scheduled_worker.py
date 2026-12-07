@@ -84,3 +84,33 @@ def test_free_tier_trigger_starts_one_task_in_background(monkeypatch):
     assert len(calls) == 1
     assert calls[0][0]
     assert calls[0][1] is run_callback
+
+
+
+def test_free_tier_trigger_does_not_start_parallel_workers(monkeypatch):
+    scheduled_worker._START_LOCK = scheduled_worker.threading.Lock()
+    threads = []
+
+    class DeferredThread:
+        def __init__(self, target, name, daemon):
+            self.target = target
+            self.name = name
+            self.daemon = daemon
+
+        def start(self):
+            threads.append(self)
+
+    monkeypatch.setattr(scheduled_worker.threading, "Thread", DeferredThread)
+    monkeypatch.setattr(scheduled_worker, "process_one", lambda *_: True)
+
+    first = scheduled_worker.start_one_task(lambda: None)
+    second = scheduled_worker.start_one_task(lambda: None)
+
+    assert first is threads[0]
+    assert second is None
+    assert len(threads) == 1
+
+    first.target()
+    third = scheduled_worker.start_one_task(lambda: None)
+    assert third is threads[1]
+    third.target()

@@ -19,6 +19,7 @@ from scheduled_tasks import (
 POLL_SECONDS = max(2, int(os.getenv("HUNTER_TASK_POLL_SECONDS", "15")))
 LEASE_SECONDS = max(60, int(os.getenv("HUNTER_TASK_LEASE_SECONDS", "900")))
 STOP = threading.Event()
+_START_LOCK = threading.Lock()
 
 
 def _heartbeat(task_id, worker_id, lost_lease, heartbeat_stop):
@@ -75,7 +76,11 @@ def process_one(worker_id, run_worker):
 
 
 def start_one_task(run_worker):
-    """Kick one queued task from the existing web process (free-tier mode)."""
+    """Kick at most one queued task at a time in the free-tier web process."""
+    if not _START_LOCK.acquire(blocking=False):
+        print("[scheduled-worker] wake ignored: a queued task is already running", flush=True)
+        return None
+
     worker_id = os.getenv("HUNTER_WORKER_ID") or (
         f"{socket.gethostname()}:{uuid.uuid4().hex[:12]}"
     )
@@ -85,9 +90,15 @@ def start_one_task(run_worker):
             process_one(worker_id, run_worker)
         except Exception:
             print("[scheduled-worker] queued task failed; a later trigger may retry", flush=True)
+        finally:
+            _START_LOCK.release()
 
     thread = threading.Thread(target=_run, name="hunter-queued-task", daemon=True)
-    thread.start()
+    try:
+        thread.start()
+    except Exception:
+        _START_LOCK.release()
+        raise
     return thread
 
 

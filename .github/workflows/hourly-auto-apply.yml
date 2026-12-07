@@ -1,8 +1,6 @@
-name: Hourly auto-apply
+name: Legacy manual trigger — scheduled duplicate disabled
 
 on:
-  schedule:
-    - cron: "45 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -18,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Trigger scheduled applications on Render
+      - name: Trigger manually requested report on Render
         shell: bash
         run: |
           ENCODED_AUDIENCE=$(python -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "https://job-freelance-hunter.onrender.com/run/scheduled")

@@ -27,8 +27,15 @@ def format_notification(lead):
     skills = lead.get("resume_skills_match") or lead.get("matched_skills") or []
     skill_text = ", ".join(map(str, skills[:8])) if skills else "—"
 
+    if match_score >= 80:
+        match_label = "🎯 Сильное совпадение"
+    elif match_score >= 60:
+        match_label = "👀 Проверить вручную"
+    else:
+        match_label = "⚪ Слабое совпадение"
+
     lines = [
-        "🎯 Сильное совпадение",
+        match_label,
         title,
         f"Источник: {source}",
         f"Совпадение: {match_score:.0f}%",

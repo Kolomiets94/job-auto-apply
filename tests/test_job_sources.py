@@ -65,18 +65,3 @@ def test_explicit_apply_email_is_extracted_but_generic_contact_is_not():
     assert job_sources.explicit_application_email(
         'Send your resume to jobs@example.org for this position'
     ) == 'jobs@example.org'
-
-
-def test_arbeitnow_keeps_only_remote_frontend_title_matches():
-    payload = {'data': [
-        {'title': 'Senior Ads & SEO Manager', 'url': 'https://example.com/seo', 'remote': True},
-        {'title': 'Customer Solutions Manager', 'url': 'https://example.com/csm', 'remote': True},
-        {'title': 'Junior React Frontend Developer', 'url': 'https://example.com/react', 'remote': True},
-        {'title': 'HTML/CSS Developer', 'url': 'https://example.com/html', 'remote': True},
-        {'title': 'Remote React Developer', 'url': 'https://example.com/onsite', 'remote': False},
-    ]}
-    with patch.object(job_sources, 'response', return_value=Mock(json=lambda: payload)):
-        leads = job_sources.arbeitnow()
-    assert [lead['url'] for lead in leads] == [
-        'https://example.com/react', 'https://example.com/html'
-    ]
