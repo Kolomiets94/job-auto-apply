@@ -69,6 +69,10 @@ jobs:
                 echo "Scheduled task exhausted retries: $RESULT"
                 exit 1
                 ;;
+              superseded)
+                echo "A newer hourly report replaced this stale task; no duplicate Telegram report was sent."
+                exit 0
+                ;;
               pending|running)
                 sleep 30
                 ;;
