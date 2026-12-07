@@ -27,3 +27,12 @@ def test_format_notification_contains_key_fields():
     assert "88%" in message
     assert "React, TypeScript" in message
     assert "https://example.com/job/1" in message
+
+
+
+def test_format_notification_uses_score_based_labels():
+    base = {"title": "Frontend", "source": "test", "profit_score": 50}
+
+    assert "🎯 Сильное совпадение" in format_notification({**base, "match_score": 80})
+    assert "👀 Проверить вручную" in format_notification({**base, "match_score": 66})
+    assert "⚪ Слабое совпадение" in format_notification({**base, "match_score": 32})
