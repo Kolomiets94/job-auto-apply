@@ -63,6 +63,7 @@ def _parse_jobs(output: Any) -> list[dict[str, Any]]:
 def discover_with_browseract(queries: list[tuple[str, str]]) -> list[dict[str, Any]]:
     """Run bounded read-only search queries; disabled unless explicitly configured."""
     if os.getenv("BROWSERACT_DISCOVERY_ENABLED", "0").strip() != "1":
+        print("[browseract-discovery] disabled: BROWSERACT_DISCOVERY_ENABLED is not 1", flush=True)
         return []
     try:
         client = BrowserActClient()
