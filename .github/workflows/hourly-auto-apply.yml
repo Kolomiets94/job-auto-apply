@@ -1,8 +1,6 @@
-name: Hourly auto-apply
+name: Legacy manual trigger — scheduled duplicate disabled
 
 on:
-  schedule:
-    - cron: "45 * * * *"
   workflow_dispatch:
 
 permissions:
