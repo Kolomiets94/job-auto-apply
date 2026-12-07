@@ -98,6 +98,8 @@ def test_summary_initializes_empty_queue(monkeypatch, tmp_path):
 
 def test_new_hourly_run_supersedes_older_pending_reports_but_preserves_manual(monkeypatch, tmp_path):
     _db_path(monkeypatch, tmp_path)
+    fixed_now = datetime(2026, 12, 6, 12, 30, tzinfo=timezone.utc)
+    monkeypatch.setattr(tasks, "_now", lambda: fixed_now)
     assert tasks.enqueue_scheduled_task("2026-12-06T11") is True
     assert tasks.enqueue_scheduled_task("manual:run-123") is True
 
