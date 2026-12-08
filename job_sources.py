@@ -138,8 +138,8 @@ def habr_career():
 
 
 WEWORKREMOTELY_TARGET_TITLE = re.compile(
-    r"(?:\\bfront[ -]?end\\b|\\breact\\b|\\bjavascript\\b|\\btypescript\\b|"
-    r"\\bhtml\\s*/?\\s*css\\b|\\bui developer\\b|\\bweb developer\\b)",
+    r"(?:\bfront[ -]?end\b|\breact\b|\bjavascript\b|\btypescript\b|"
+    r"\bhtml\s*/?\s*css\b|\bui developer\b|\bweb developer\b)",
     re.I,
 )
 
