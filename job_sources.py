@@ -137,8 +137,21 @@ def habr_career():
     return feed('habr_career', 'https://career.habr.com/vacancies/rss', 'ru')
 
 
+WEWORKREMOTELY_TARGET_TITLE = re.compile(
+    r"(?:\\bfront[ -]?end\\b|\\breact\\b|\\bjavascript\\b|\\btypescript\\b|"
+    r"\\bhtml\\s*/?\\s*css\\b|\\bui developer\\b|\\bweb developer\\b)",
+    re.I,
+)
+
+
 def weworkremotely():
-    return feed('weworkremotely', 'https://weworkremotely.com/remote-jobs.rss', 'en')
+    """Keep the global RSS feed from flooding the pipeline with unrelated roles."""
+    return [
+        lead for lead in feed(
+            'weworkremotely', 'https://weworkremotely.com/remote-jobs.rss', 'en'
+        )
+        if WEWORKREMOTELY_TARGET_TITLE.search(clean(lead.get('title')))
+    ]
 
 
 def trudvsem():
