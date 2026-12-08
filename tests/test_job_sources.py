@@ -80,3 +80,17 @@ def test_arbeitnow_keeps_only_remote_frontend_title_matches():
     assert [lead['url'] for lead in leads] == [
         'https://example.com/react', 'https://example.com/html'
     ]
+
+
+def test_weworkremotely_filters_global_feed_to_frontend_titles():
+    rss = """<?xml version="1.0"?><rss><channel>
+      <item><title>BDR Manager</title><link>https://weworkremotely.com/remote-jobs/bdr</link><description>Remote sales role</description></item>
+      <item><title>Marketing Communications Manager</title><link>https://weworkremotely.com/remote-jobs/marketing</link><description>Remote marketing role</description></item>
+      <item><title>Junior React Developer</title><link>https://weworkremotely.com/remote-jobs/react</link><description>Build React interfaces</description></item>
+      <item><title>HTML/CSS Developer</title><link>https://weworkremotely.com/remote-jobs/html</link><description>Build responsive pages</description></item>
+    </channel></rss>"""
+    with patch.object(job_sources, "response", return_value=Mock(content=rss.encode("utf-8"))):
+        leads = job_sources.weworkremotely()
+    assert [lead["title"] for lead in leads] == [
+        "Junior React Developer", "HTML/CSS Developer"
+    ]
