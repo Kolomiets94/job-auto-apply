@@ -321,7 +321,7 @@ def _uses_browser(lead):
 
 
 def build_job_source_diagnostics(candidates, enriched, assessed):
-    """Summarize the employment-vacancy funnel without exposing listing text or PII."""
+    """Summarize job or freelance funnel without exposing listing text or PII."""
     from collections import Counter, defaultdict
 
     by_source = defaultdict(lambda: {
@@ -544,7 +544,11 @@ def run(force_dry_run=False):
     job_source_diagnostics = build_job_source_diagnostics(
         job_candidates, enriched_jobs, job_leads
     )
+    freelance_source_diagnostics = build_job_source_diagnostics(
+        freelance_candidates, enriched_freelance, freelance_leads
+    )
     print(f"[job_source_diagnostics] {job_source_diagnostics}", flush=True)
+    print(f"[freelance_source_diagnostics] {freelance_source_diagnostics}", flush=True)
 
     daily_limits = {
         "jobs_submitted": _application_limit("DAILY_JOB_LIMIT"),
@@ -585,6 +589,7 @@ def run(force_dry_run=False):
         "source_counts": source_counts,
         "eligibility_diagnostics": eligibility,
         "job_source_diagnostics": job_source_diagnostics,
+        "freelance_source_diagnostics": freelance_source_diagnostics,
         "collection_errors": list(COLLECTION_ERRORS),
         "resume_configured": bool(load_resume_text()),
         "found": len(leads),
@@ -1093,6 +1098,31 @@ def run(force_dry_run=False):
             )
     else:
         summary_message += "\n\nПричины отказа: нет отклонённых вакансий по проверенным ролям."
+
+    # Freelance has a separate fallback funnel; include it in diagnostics instead
+    # of folding marketplace rejections into vacancy-role rejection counts.
+    summary_message += "\n\nФРИЛАНС — диагностика резервного потока:"
+    if freelance_source_diagnostics:
+        for source, data in freelance_source_diagnostics.items():
+            summary_message += (
+                f"\n- {source}: кандидатов {data['candidate_count']}, "
+                f"обогащено {data['enriched_count']}, "
+                f"недоступно {data['unavailable_count']}, "
+                f"проверено {data['assessed_count']}, "
+                f"подходящих {data['eligible_count']}"
+            )
+            if data["enrichment_errors"]:
+                summary_message += "; ошибки обогащения: " + ", ".join(
+                    f"{reason}={count}" for reason, count in data["enrichment_errors"].items()
+                )
+            if data["rejected_reasons"]:
+                summary_message += "; причины исключения: " + ", ".join(
+                    f"{reason}={count}" for reason, count in data["rejected_reasons"].items()
+                )
+            elif data["assessed_count"] and not data["eligible_count"]:
+                summary_message += "; причина исключения не определена"
+    else:
+        summary_message += "\nКандидатов для резервной проверки нет."
 
     # Work-format visibility: compare all checked employment leads with those
     # surviving the ranker, and count drafts separately when DRY_RUN is active.
