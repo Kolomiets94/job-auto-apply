@@ -88,7 +88,7 @@ def assess(case: dict[str, Any], api_key: str, base_url: str, model: str) -> tup
             "temperature": 0,
             "max_tokens": 700,
             "stream": False,
-            "extra_body": {"chat_template_kwargs": {"enable_thinking": False}},
+            "chat_template_kwargs": {"enable_thinking": False},
         },
         timeout=120,
     )
