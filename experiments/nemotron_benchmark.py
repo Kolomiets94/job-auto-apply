@@ -47,7 +47,7 @@ def load_cases(path: Path) -> list[dict[str, Any]]:
 
 def extract_json(content: str) -> dict[str, Any]:
     text = content.strip()
-    text = re.sub(r"^\x60{3}(?:json)?\\s*|\\s*\x60{3}$", "", text, flags=re.I)
+    text = re.sub(r"^\x60{3}(?:json)?\s*|\s*\x60{3}$", "", text, flags=re.I)
     start, end = text.find("{"), text.rfind("}")
     if start < 0 or end <= start:
         raise ValueError("model did not return a JSON object")
