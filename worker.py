@@ -25,7 +25,7 @@ from application_approval import live_applications_approved
 from queue_store import enqueue, enqueue_many, set_state, submitted_today, submitted_this_week, was_submitted, queued_leads, save_outreach_drafts, list_outreach, build_outcome_feedback_report
 from notification_rules import format_notification, should_notify
 from telegram_notifier import send_message, send_notification
-from publication_filter import is_new_publication
+from publication_filter import is_new_publication, build_publication_filter_diagnostics
 from publication_diagnostics import build_freshness_report
 from direct_outreach import build_outreach_drafts
 from resume_parser import extract_resume_text, ResumeParseError
@@ -451,9 +451,10 @@ def run(force_dry_run=False):
     # requests on freelance marketplaces while any suitable job vacancy exists.
     collected_jobs = collect_all()
     discovered_jobs = discover_with_browseract(QUERIES)
+    raw_job_leads = [lead for lead in [*collected_jobs, *discovered_jobs] if not is_freelance(lead)]
+    print(f"[publication-filter] jobs {build_publication_filter_diagnostics(raw_job_leads)}", flush=True)
     fresh_jobs = _deduplicate_leads([
-        lead for lead in [*collected_jobs, *discovered_jobs]
-        if not is_freelance(lead) and is_new_publication(lead)
+        lead for lead in raw_job_leads if is_new_publication(lead)
     ])
     enqueue_many(fresh_jobs)
     queued = queued_leads(limit=1000)
@@ -486,8 +487,10 @@ def run(force_dry_run=False):
     # Only when no employment vacancy survives all role, location, work-mode,
     # salary and experience filters do we search the freelance fallback.
     if not ranked_jobs:
+        raw_freelance = collect_freelance_all()
+        print(f"[publication-filter] freelance {build_publication_filter_diagnostics(raw_freelance)}", flush=True)
         fresh_freelance = [
-            lead for lead in collect_freelance_all() if is_new_publication(lead)
+            lead for lead in raw_freelance if is_new_publication(lead)
         ]
         enqueue_many(fresh_freelance)
         queued = queued_leads(limit=1000)
