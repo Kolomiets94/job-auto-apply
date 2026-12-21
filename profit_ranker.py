@@ -13,7 +13,7 @@ SKILLS = {
     "лендинг": .55, "landing": .55, "адаптив": .5, "сайт": .25,
 }
 BLOCK = (
-    "middle", "mid-level", "mid level", "senior", "lead ", "team lead", "tech lead", "head of", "manager", "director", "fullstack", "full stack", "full-stack",
+    "middle", "mid-level", "mid level", "senior", "lead ", "team lead", "tech lead", "head of", "manager", "director",
     "react native", "flutter", "angular", "vue.js", "vuejs", "vue 3", "vue 2", "nuxt",
     "node.js required",
     "ai engineer", "ai agent engineer", "machine learning engineer", "ml engineer", "security engineer", "security analyst", "cybersecurity",
@@ -276,7 +276,7 @@ def _work_format_rejection(lead: Dict[str, Any]) -> str | None:
     if mode == "hybrid":
         return None if _is_yekaterinburg(lead) else "hybrid is allowed only in Yekaterinburg"
     if mode == "office":
-        return "office work is excluded; fully remote only"
+        return None if _is_yekaterinburg(lead) else "office work is allowed only in Yekaterinburg"
     return "remote work format is not confirmed"
 
 
@@ -309,10 +309,38 @@ def rank_lead(lead: Dict[str, Any]) -> Dict[str, Any]:
         return {**lead, "profit_score": 0, "eligible": False, "rank_reason": "excluded employer"}
     if re.search(r"\bqa\b|tester|тестиров|quality assurance|автотест", title, re.I):
         return {**lead, "profit_score": 0, "eligible": False, "rank_reason": "non-target QA role"}
+    # Full Stack is never auto-approved. Frontend-focused listings go to a human;
+    # other Full Stack roles remain outside the target profile.
+    full_stack_title = re.search(r"\\bfull[ -]?stack\\b", title, re.I)
+    frontend_focus = any(term in (title + " " + text) for term in (
+        "frontend", "front-end", "front end", "react", "typescript",
+        "javascript", "фронтенд", "фронтэнд",
+    ))
+    if full_stack_title:
+        if frontend_focus:
+            return {
+                **lead, "profit_score": 0, "eligible": False,
+                "manual_review_required": True,
+                "manual_review_reason": "Full Stack role requires frontend-focus verification",
+                "rank_reason": "Full Stack requires manual review",
+            }
+        return {**lead, "profit_score": 0, "eligible": False, "rank_reason": "non-target Full Stack role"}
+
     # Exclude non-Junior roles by title, not incidental descriptions.
     if any(x in title for x in BLOCK) or re.search(r"(?<![a-z])vue(?![a-z])", title):
         return {**lead, "profit_score": 0, "eligible": False, "rank_reason": "excluded job title"}
-    # Employment roles must be explicitly remote or come from a guaranteed remote-only source.
+
+    # Unknown work format is not evidence of incompatibility: hold it for review.
+    if _work_mode(lead) == "unknown" and str(lead.get("source") or "").lower() not in FREELANCE_SOURCES:
+        return {
+            **lead, "profit_score": 0, "eligible": False,
+            "manual_review_required": True,
+            "manual_review_reason": "work format is unknown",
+            "rank_reason": "work format requires manual review",
+        }
+
+    # Hybrid is allowed only in Yekaterinburg; office is allowed only there.
+    # Remote must be explicit or guaranteed by a remote-only source.
     # Hybrid is limited to Yekaterinburg; office and unknown formats are excluded.
     work_format_rejection = _work_format_rejection(lead)
     if work_format_rejection:
@@ -331,23 +359,41 @@ def rank_lead(lead: Dict[str, Any]) -> Dict[str, Any]:
     requirements = " ".join(str(lead.get(k) or "") for k in ("description", "requirements")).lower()
     required_parts = re.split(r"[\n.!?;]", requirements)
     optional_markers = ("optional", "nice to have", "nice-to-have", "not required", "необязател", "будет плюсом", "как плюс")
-    unsupported = ("vue", "angular", "full stack", "fullstack", "react native", "flutter", "next.js", "nextjs")
+    unsupported = ("vue", "angular", "react native", "flutter", "next.js", "nextjs")
     if any(any(term in part for term in unsupported) and not any(marker in part for marker in optional_markers)
            and any(marker in part for marker in ("required", "requirements", "must have", "mandatory", "обязательно", "требуется", "требования"))
            for part in required_parts):
         return {**lead, "profit_score": 0, "eligible": False, "rank_reason": "mandatory unsupported stack"}
-    # SQL is outside the confirmed stack. Clearly optional mentions are allowed.
-    sql_parts = re.split(r"[\n.!?;]", text)
+    # SQL is not in the confirmed candidate stack. Only an explicitly mandatory
+    # SQL requirement is a hard blocker; ambiguous mentions go to human review.
+    sql_parts = re.split(r"[\\n.!?;]", text)
     optional_sql = ("optional", "nice to have", "nice-to-have", "not required",
                     "not mandatory", "preferred", "would be a plus",
                     "не требуется", "необязател", "будет плюсом", "как плюс",
                     "желательно", "приветствуется")
     sql_mentions = [part for part in sql_parts
-                    if re.search(r"\b(?:sql|mysql|postgresql)\b", part)]
-    # Explicitly optional/preferred SQL is not a hard blocker.
-    # SQL without an optional qualifier remains excluded from the confirmed stack.
-    if any(not any(marker in part for marker in optional_sql) for part in sql_mentions):
-        return {**lead, "profit_score": 0, "eligible": False, "rank_reason": "SQL outside confirmed stack"}
+                    if re.search(r"\\b(?:sql|mysql|postgresql)\\b", part)]
+    mandatory_sql = any(
+        re.search(
+            r"(?:\\b(?:required|mandatory|must have|must know)\\b|обязательн[аоы]?|требуется|необходим[оа]?).{0,45}\\b(?:sql|mysql|postgresql)\\b|"
+            r"\\b(?:sql|mysql|postgresql)\\b.{0,45}(?:\\b(?:required|mandatory|must have)\\b|обязательн[аоы]?|требуется|необходим[оа]?)",
+            part,
+        )
+        for part in sql_mentions
+    )
+    if mandatory_sql:
+        return {**lead, "profit_score": 0, "eligible": False, "rank_reason": "mandatory SQL requirement"}
+    ambiguous_sql = [
+        part for part in sql_mentions
+        if not any(marker in part for marker in optional_sql)
+    ]
+    if ambiguous_sql:
+        return {
+            **lead, "profit_score": 0, "eligible": False,
+            "manual_review_required": True,
+            "manual_review_reason": "SQL requirement is ambiguous",
+            "rank_reason": "SQL requires manual review",
+        }
     # Known stale listing: Thimble.cz remote-job vacancy from September 2023.
     # Do not send a real application to this archived-era posting.
     if "remote-job.ru/vacancy/show/729285/" in str(lead.get("url") or ""):
