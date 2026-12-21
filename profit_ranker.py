@@ -311,7 +311,7 @@ def rank_lead(lead: Dict[str, Any]) -> Dict[str, Any]:
         return {**lead, "profit_score": 0, "eligible": False, "rank_reason": "non-target QA role"}
     # Full Stack is never auto-approved. Frontend-focused listings go to a human;
     # other Full Stack roles remain outside the target profile.
-    full_stack_title = re.search(r"\\bfull[ -]?stack\\b", title, re.I)
+    full_stack_title = re.search(r"\bfull[ -]?stack\b", title, re.I)
     frontend_focus = any(term in (title + " " + text) for term in (
         "frontend", "front-end", "front end", "react", "typescript",
         "javascript", "фронтенд", "фронтэнд",
@@ -341,7 +341,7 @@ def rank_lead(lead: Dict[str, Any]) -> Dict[str, Any]:
 
     # Hybrid is allowed only in Yekaterinburg; office is allowed only there.
     # Remote must be explicit or guaranteed by a remote-only source.
-    # Hybrid is limited to Yekaterinburg; office and unknown formats are excluded.
+    # Hybrid and office are allowed only in Yekaterinburg; unknown formats go to review.
     work_format_rejection = _work_format_rejection(lead)
     if work_format_rejection:
         return {**lead, "profit_score": 0, "eligible": False, "rank_reason": work_format_rejection}
@@ -366,17 +366,17 @@ def rank_lead(lead: Dict[str, Any]) -> Dict[str, Any]:
         return {**lead, "profit_score": 0, "eligible": False, "rank_reason": "mandatory unsupported stack"}
     # SQL is not in the confirmed candidate stack. Only an explicitly mandatory
     # SQL requirement is a hard blocker; ambiguous mentions go to human review.
-    sql_parts = re.split(r"[\\n.!?;]", text)
+    sql_parts = re.split(r"[\n.!?;]", text)
     optional_sql = ("optional", "nice to have", "nice-to-have", "not required",
                     "not mandatory", "preferred", "would be a plus",
                     "не требуется", "необязател", "будет плюсом", "как плюс",
                     "желательно", "приветствуется")
     sql_mentions = [part for part in sql_parts
-                    if re.search(r"\\b(?:sql|mysql|postgresql)\\b", part)]
+                    if re.search(r"\b(?:sql|mysql|postgresql)\b", part)]
     mandatory_sql = any(
         re.search(
-            r"(?:\\b(?:required|mandatory|must have|must know)\\b|обязательн[аоы]?|требуется|необходим[оа]?).{0,45}\\b(?:sql|mysql|postgresql)\\b|"
-            r"\\b(?:sql|mysql|postgresql)\\b.{0,45}(?:\\b(?:required|mandatory|must have)\\b|обязательн[аоы]?|требуется|необходим[оа]?)",
+            r"(?:\b(?:required|mandatory|must have|must know)\b|обязательн[аоы]?|требуется|необходим[оа]?).{0,45}\b(?:sql|mysql|postgresql)\b|"
+            r"\b(?:sql|mysql|postgresql)\b.{0,45}(?:\b(?:required|mandatory|must have)\b|обязательн[аоы]?|требуется|необходим[оа]?)",
             part,
         )
         for part in sql_mentions
