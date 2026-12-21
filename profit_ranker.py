@@ -330,6 +330,23 @@ def rank_lead(lead: Dict[str, Any]) -> Dict[str, Any]:
     if any(x in title for x in BLOCK) or re.search(r"(?<![a-z])vue(?![a-z])", title):
         return {**lead, "profit_score": 0, "eligible": False, "rank_reason": "excluded job title"}
 
+    # Classify the advertised role before evaluating incidental technology mentions.
+    # SQL in a Data/Data Platform/Analytics/Architecture vacancy must not turn an
+    # unrelated role into a frontend manual-review candidate.
+    source = str(lead.get("source") or "").lower()
+    if source not in FREELANCE_SOURCES and re.search(
+        r"\b(?:data scientist|data engineer|data analyst|dwh analyst|dwh engineer|"
+        r"data platform|platform engineer|system analyst|systems analyst|"
+        r"customer solution architect|solution architect|software architect|"
+        r"backend developer|back-end developer|back end developer|golang developer|go developer)\b|"
+        r"(?:дата[- ]?сайентист|дата[- ]?инженер|аналитик\s+dwh|инженер\s+dwh|"
+        r"инженер[- ]разработчик\s+дата[- ]платформы|системный аналитик|"
+        r"архитектор\s+(?:решений|программного обеспечения))",
+        title,
+        re.I,
+    ):
+        return {**lead, "profit_score": 0, "eligible": False, "rank_reason": "non-target specialty"}
+
     # Unknown work format is not evidence of incompatibility: hold it for review.
     if _work_mode(lead) == "unknown" and str(lead.get("source") or "").lower() not in FREELANCE_SOURCES:
         return {

@@ -1,4 +1,6 @@
 """Regression tests for frontend job routing and manual-review policy."""
+import pytest
+
 from profit_ranker import rank_lead
 
 
@@ -67,3 +69,38 @@ def test_ambiguous_sql_goes_to_manual_review():
     result = rank_lead(base_lead(description="React developer. Experience with SQL."))
     assert result["manual_review_required"] is True
     assert result["rank_reason"] == "SQL requires manual review"
+
+
+@pytest.mark.parametrize("title", [
+    "Data Scientist",
+    "Инженер-разработчик дата платформы (Go/Kubernetes)",
+    "Аналитик DWH",
+    "Системный аналитик",
+    "Customer Solution Architect (AMER)",
+])
+def test_non_frontend_specialties_are_rejected_before_ambiguous_sql(title):
+    result = rank_lead(base_lead(
+        title=title,
+        description="SQL experience, data pipelines and reporting",
+    ))
+    assert result["eligible"] is False
+    assert result["rank_reason"] == "non-target specialty"
+    assert not result.get("manual_review_required", False)
+
+
+def test_ambiguous_sql_still_routes_frontend_role_to_manual_review():
+    result = rank_lead(base_lead(
+        title="Junior React Developer",
+        description="React, TypeScript. Experience with SQL.",
+    ))
+    assert result["manual_review_required"] is True
+    assert result["rank_reason"] == "SQL requires manual review"
+
+
+def test_full_stack_frontend_focus_still_requires_manual_review():
+    result = rank_lead(base_lead(
+        title="Fullstack-разработчик",
+        description="Frontend-focused role with React and TypeScript; SQL experience.",
+    ))
+    assert result["manual_review_required"] is True
+    assert result["rank_reason"] == "Full Stack requires manual review"
