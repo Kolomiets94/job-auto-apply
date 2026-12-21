@@ -55,7 +55,7 @@ def test_office_outside_yekaterinburg_is_rejected():
 def test_explicitly_required_sql_is_rejected():
     result = rank_lead(base_lead(description="React developer. SQL is required."))
     assert result["eligible"] is False
-    assert result["rank_reason"] == "mandatory SQL requirement"
+    assert result["rank_reason"] == "SQL outside confirmed stack"
 
 
 def test_optional_sql_does_not_block():
