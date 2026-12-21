@@ -57,14 +57,15 @@ class JobMatcher:
         matched_jobs = []
         for vac in vacancies:
             match_score = await self._calculate_match(vac, resume_text)
-            if match_score >= 60:
-                match_reason = await self._get_match_reason(vac, resume_text)
-                matched_jobs.append({
-                    **vac,
-                    "match_score": match_score,
-                    "match_reason": match_reason,
-                    "skills_match": await self._get_skills_match(vac, resume_text),
-                })
+            # Keep lower-scoring vacancies in the candidate pool. Match-score
+            # thresholds belong to ranking and human review, not collection.
+            match_reason = await self._get_match_reason(vac, resume_text)
+            matched_jobs.append({
+                **vac,
+                "match_score": match_score,
+                "match_reason": match_reason,
+                "skills_match": await self._get_skills_match(vac, resume_text),
+            })
 
         matched_jobs.sort(key=lambda x: x["match_score"], reverse=True)
         return matched_jobs

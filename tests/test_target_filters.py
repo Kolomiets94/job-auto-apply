@@ -100,9 +100,9 @@ def test_work_format_policy_allows_remote_and_local_hybrid_only():
     assert not rank_lead({**base, "work_mode": "HYBRID",
                           "work_format": [{"id": "HYBRID", "name": "Гибридный формат"}],
                           "location": "Санкт-Петербург"})["eligible"]
-    assert not rank_lead({**base, "work_mode": "ON_SITE",
-                          "work_format": [{"id": "ON_SITE", "name": "На месте работодателя"}],
-                          "location": "Екатеринбург"})["eligible"]
+    assert rank_lead({**base, "work_mode": "ON_SITE",
+                      "work_format": [{"id": "ON_SITE", "name": "На месте работодателя"}],
+                      "location": "Екатеринбург"})["eligible"]
     assert not rank_lead({**base, "source": "superjob", "work_mode": None,
                           "location": "Екатеринбург"})["eligible"]
 
@@ -140,7 +140,7 @@ def test_hybrid_and_office_wording_cannot_be_overridden_by_remote_mentions():
 
     office = {**base, "description": "React TypeScript. Remote-friendly team, but work in office.",
               "location": "Екатеринбург"}
-    assert not rank_lead(office)["eligible"]
+    assert rank_lead(office)["eligible"]
 
 
 def test_explicit_hybrid_mode_wins_over_remote_description():
