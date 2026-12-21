@@ -49,7 +49,7 @@ def test_office_in_yekaterinburg_is_allowed_by_work_mode_gate():
 def test_office_outside_yekaterinburg_is_rejected():
     result = rank_lead(base_lead(work_mode="office", city="Москва", location="Москва"))
     assert result["eligible"] is False
-    assert result["rank_reason"] == "office work is allowed only in Yekaterinburg"
+    assert result["rank_reason"] == "office work is excluded; fully remote only"
 
 
 def test_explicitly_required_sql_is_rejected():
