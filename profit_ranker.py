@@ -335,13 +335,13 @@ def rank_lead(lead: Dict[str, Any]) -> Dict[str, Any]:
     # unrelated role into a frontend manual-review candidate.
     source = str(lead.get("source") or "").lower()
     if source not in FREELANCE_SOURCES and re.search(
-        r"\\b(?:data scientist|data engineer|data analyst|dwh analyst|dwh engineer|"
+        r"\b(?:data scientist|data engineer|data analyst|dwh analyst|dwh engineer|"
         r"data platform|platform engineer|system analyst|systems analyst|"
         r"customer solution architect|solution architect|software architect|"
-        r"backend developer|back-end developer|back end developer|golang developer|go developer)\\b|"
-        r"(?:дата[- ]?сайентист|дата[- ]?инженер|аналитик\\s+dwh|инженер\\s+dwh|"
-        r"инженер[- ]разработчик\\s+дата[- ]платформы|системный аналитик|"
-        r"архитектор\\s+(?:решений|программного обеспечения))",
+        r"backend developer|back-end developer|back end developer|golang developer|go developer)\b|"
+        r"(?:дата[- ]?сайентист|дата[- ]?инженер|аналитик\s+dwh|инженер\s+dwh|"
+        r"инженер[- ]разработчик\s+дата[- ]платформы|системный аналитик|"
+        r"архитектор\s+(?:решений|программного обеспечения))",
         title,
         re.I,
     ):
