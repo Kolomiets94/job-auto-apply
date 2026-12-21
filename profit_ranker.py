@@ -367,10 +367,15 @@ def rank_lead(lead: Dict[str, Any]) -> Dict[str, Any]:
     # SQL is not in the confirmed candidate stack. Only an explicitly mandatory
     # SQL requirement is a hard blocker; ambiguous mentions go to human review.
     sql_parts = re.split(r"[\n.!?;]", text)
-    optional_sql = ("optional", "nice to have", "nice-to-have", "not required",
-                    "not mandatory", "preferred", "would be a plus",
-                    "не требуется", "необязател", "будет плюсом", "как плюс",
-                    "желательно", "приветствуется")
+    optional_sql = (
+        "optional", "nice to have", "nice-to-have", "not required",
+        "not mandatory", "preferred", "would be a plus", "is a plus",
+        "are a plus", "an advantage", "advantageous", "good to have",
+        "beneficial", "desirable", "a bonus", "bonus point",
+        "не требуется", "необязател", "будет плюсом", "как плюс",
+        "плюсом", "преимуществ", "желательно", "желателен",
+        "приветствуется",
+    )
     sql_mentions = [part for part in sql_parts
                     if re.search(r"\b(?:sql|mysql|postgresql)\b", part)]
     mandatory_sql = any(
