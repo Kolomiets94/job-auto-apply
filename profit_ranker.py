@@ -374,7 +374,8 @@ def rank_lead(lead: Dict[str, Any]) -> Dict[str, Any]:
     sql_mentions = [part for part in sql_parts
                     if re.search(r"\b(?:sql|mysql|postgresql)\b", part)]
     mandatory_sql = any(
-        re.search(
+        not any(marker in part for marker in optional_sql)
+        and re.search(
             r"(?:\b(?:required|mandatory|must have|must know)\b|обязательн[аоы]?|требуется|необходим[оа]?).{0,45}\b(?:sql|mysql|postgresql)\b|"
             r"\b(?:sql|mysql|postgresql)\b.{0,45}(?:\b(?:required|mandatory|must have)\b|обязательн[аоы]?|требуется|необходим[оа]?)",
             part,
