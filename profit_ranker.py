@@ -276,7 +276,7 @@ def _work_format_rejection(lead: Dict[str, Any]) -> str | None:
     if mode == "hybrid":
         return None if _is_yekaterinburg(lead) else "hybrid is allowed only in Yekaterinburg"
     if mode == "office":
-        return None if _is_yekaterinburg(lead) else "office work is allowed only in Yekaterinburg"
+        return None if _is_yekaterinburg(lead) else "office work is excluded; fully remote only"
     return "remote work format is not confirmed"
 
 
@@ -383,7 +383,7 @@ def rank_lead(lead: Dict[str, Any]) -> Dict[str, Any]:
         for part in sql_mentions
     )
     if mandatory_sql:
-        return {**lead, "profit_score": 0, "eligible": False, "rank_reason": "mandatory SQL requirement"}
+        return {**lead, "profit_score": 0, "eligible": False, "rank_reason": "SQL outside confirmed stack"}
     ambiguous_sql = [
         part for part in sql_mentions
         if not any(marker in part for marker in optional_sql)
