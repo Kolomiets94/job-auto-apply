@@ -54,15 +54,22 @@ def process_one(worker_id, run_worker):
 
         report = run_worker()
         delivery = report.get("summary_delivery") if isinstance(report, dict) else None
-        if not isinstance(delivery, dict) or delivery.get("status") != "SENT":
-            reason = delivery.get("reason", "telegram_delivery_not_confirmed") if isinstance(delivery, dict) else "telegram_delivery_not_confirmed"
-            raise RuntimeError(f"scheduled run did not confirm Telegram summary delivery: {reason}")
+        dry_run = os.getenv("DRY_RUN", "").strip().lower() in ("1", "true", "yes")
+        dry_run_skip = (
+            dry_run
+            and isinstance(delivery, dict)
+            and delivery.get("status") == "SKIPPED"
+            and delivery.get("reason") == "dry_run_notifications_disabled"
+        )
+        if not isinstance(delivery, dict) or (delivery.get("status") != "SENT" and not dry_run_skip):
+            reason = delivery.get("reason", "summary_delivery_not_confirmed") if isinstance(delivery, dict) else "summary_delivery_not_confirmed"
+            raise RuntimeError(f"scheduled run did not reach an accepted completion state: {reason}")
 
         if not lost_lease.is_set():
             finish_scheduled_task(task["id"], worker_id)
             print(
-                "[scheduled-worker] completed with Telegram confirmation",
-                {"task_id": task["id"], "telegram_parts": delivery.get("parts", 0)},
+                "[scheduled-worker] completed",
+                {"task_id": task["id"], "telegram_parts": delivery.get("parts", 0), "telegram_skipped": dry_run_skip},
                 flush=True,
             )
     except Exception as exc:
