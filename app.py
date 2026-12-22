@@ -596,13 +596,25 @@ def _start_one_shot_from_deploy():
 _start_one_shot_from_deploy()
 
 
+def _hh_session_state_available():
+    """Check configured or encrypted persisted HH state without exposing its contents."""
+    try:
+        from browser_apply import _storage_state
+        state = _storage_state()
+        return isinstance(state, dict) and bool(state.get("cookies"))
+    except Exception as exc:
+        print(
+            "[hh-readonly-diagnostic] session state check failed",
+            type(exc).__name__,
+            flush=True,
+        )
+        return False
+
+
 def _start_hh_readonly_diagnostic():
     """Check HH login from Render's own session state; never submits applications."""
-    if not (
-        os.getenv("HH_STORAGE_STATE_JSON", "").strip()
-        or os.getenv("HH_STORAGE_STATE", "").strip()
-    ):
-        print("[hh-readonly-diagnostic] skipped: session state missing", flush=True)
+    if not _hh_session_state_available():
+        print("[hh-readonly-diagnostic] skipped: session state missing or unavailable", flush=True)
         return
 
     def run_diagnostic():
@@ -635,10 +647,7 @@ _start_hh_readonly_diagnostic()
 def application_readiness():
     """Expose configuration presence only; never return secrets, tokens or resume data."""
     from application_approval import live_applications_approved
-    hh_session = bool(
-        os.getenv("HH_STORAGE_STATE_JSON", "").strip()
-        or os.getenv("HH_STORAGE_STATE", "").strip()
-    )
+    hh_session = _hh_session_state_available()
     smtp_configured = all(
         os.getenv(key, "").strip()
         for key in ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD")
