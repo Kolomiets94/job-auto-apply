@@ -91,3 +91,30 @@ def test_invalid_base64_characters_are_rejected(monkeypatch):
     monkeypatch.setenv("BROWSER_SESSION_ENCRYPTION_KEY", "!" * 44)
     with pytest.raises(store.BrowserSessionStoreError):
         store.save_browser_session("hh", {"cookies": [], "origins": []})
+
+
+def test_expired_session_is_deleted_and_not_restored(session_db):
+    store.save_browser_session("hh", {"cookies": [], "origins": []})
+    connection = sqlite3.connect(session_db)
+    connection.execute(
+        "UPDATE browser_sessions SET expires_at='2000-01-01T00:00:00+00:00' WHERE provider='hh'"
+    )
+    connection.commit()
+    connection.close()
+
+    assert store.load_browser_session("hh") is None
+    connection = sqlite3.connect(session_db)
+    count = connection.execute(
+        "SELECT COUNT(*) FROM browser_sessions WHERE provider='hh'"
+    ).fetchone()[0]
+    connection.close()
+    assert count == 0
+
+
+def test_session_ttl_is_bounded(monkeypatch):
+    monkeypatch.setenv("BROWSER_SESSION_TTL_DAYS", "9999")
+    assert store._ttl_days() == 365
+    monkeypatch.setenv("BROWSER_SESSION_TTL_DAYS", "0")
+    assert store._ttl_days() == 1
+    monkeypatch.setenv("BROWSER_SESSION_TTL_DAYS", "not-a-number")
+    assert store._ttl_days() == 30
