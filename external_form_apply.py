@@ -37,8 +37,9 @@ def apply_external(lead, proposal):
         return {"status": "NEEDS_HUMAN", "reason": "external_identity_missing", "apply_url": url}
 
     with sync_playwright() as playwright:
-        browser = launch_browser(playwright)
+        browser = None
         try:
+            browser = launch_browser(playwright)
             page = browser.new_page(locale="ru-RU")
             page.goto(url, wait_until="domcontentloaded", timeout=45000)
             if page.url.split("/")[2].lower() != urlsplit(url).hostname.lower():
@@ -128,5 +129,6 @@ def apply_external(lead, proposal):
         except PlaywrightTimeoutError:
             return {"status": "FAILED", "reason": "external_browser_timeout", "apply_url": url}
         finally:
-            browser.close()
+            if browser is not None:
+                browser.close()
 
