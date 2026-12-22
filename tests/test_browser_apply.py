@@ -176,3 +176,31 @@ def test_hh_technical_skills_answer_uses_only_confirmed_skills():
     assert "Figma" not in answer
     assert "Vite" not in answer
     assert "Webpack" not in answer
+
+
+def test_storage_state_falls_back_to_encrypted_persistent_store(monkeypatch):
+    monkeypatch.delenv("HH_STORAGE_STATE_JSON", raising=False)
+    monkeypatch.delenv("HH_STORAGE_STATE", raising=False)
+    state = {"cookies": [{"name": "sid", "value": "persisted"}], "origins": []}
+    from unittest.mock import patch
+    with patch("browser_session_store.load_browser_session", return_value=state) as load:
+        assert browser_apply._storage_state() == state
+        load.assert_called_once_with("hh")
+
+
+def test_storage_state_refresh_is_saved_to_encrypted_store():
+    from unittest.mock import Mock, patch
+    context = Mock()
+    state = {"cookies": [{"name": "sid", "value": "rotated"}], "origins": []}
+    context.storage_state.return_value = state
+    with patch("browser_session_store.save_browser_session", return_value=True) as save:
+        assert browser_apply._persist_storage_state(context) is True
+        save.assert_called_once_with("hh", state)
+
+
+def test_storage_state_persistence_failure_does_not_raise():
+    from unittest.mock import Mock, patch
+    context = Mock()
+    context.storage_state.side_effect = OSError("database unavailable")
+    with patch("browser_session_store.save_browser_session", side_effect=OSError("database unavailable")):
+        assert browser_apply._persist_storage_state(context) is False
