@@ -30,6 +30,8 @@
 - `DATABASE_URL`: use the same durable PostgreSQL database already used by `queue_store.py`; do not rely on the local SQLite file on an ephemeral cloud filesystem.
 
 The first remote-browser adapter uses Playwright's CDP connection, not a provider-specific SDK. A compatible hosted Chromium provider must issue a CDP endpoint for each worker session. The encrypted session store saves updated cookies/origins in the shared database after each HH browser run; the database stores ciphertext only. The existing scheduled task queue already persists tasks with leases and can reclaim abandoned work after a worker crash.
+
+Infrastructure audit (2026-12-22): a Neon project named `job-auto-apply-history` is active and contains the expected `leads`, `hunter_run_tasks`, `hunter_scheduled_runs`, and `outreach` tables; the queue tables have existing rows and the `leads` schema matches the application's PostgreSQL adapter. A separate Neon project named `job-auto-apply-db` has its default branch archived. Render exposes only the presence of `DATABASE_URL`, not its value, so it is not yet verified that the deployed service points to the active `job-auto-apply-history` project. Do not change the connection until that mapping is confirmed.
 - Provider credentials and profile/session identifiers belong only in the deployment secret store, never in source control.
 
 No live-application environment variable should be enabled by a code change or deployment default. The default must remain draft-only.
