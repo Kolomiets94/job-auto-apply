@@ -105,6 +105,10 @@ def start_one_task(run_worker):
 def main():
     if os.getenv("DRY_RUN", "").strip().lower() not in ("1", "true", "yes"):
         raise SystemExit("Refusing to start scheduled worker unless DRY_RUN=1")
+    if os.getenv("HUNTER_SCHEDULED_QUEUE_ENABLED", "").strip().lower() not in ("1", "true", "yes"):
+        raise SystemExit("Refusing to start scheduled worker unless HUNTER_SCHEDULED_QUEUE_ENABLED=1")
+    if not os.getenv("DATABASE_URL", "").strip():
+        raise SystemExit("Refusing to start scheduled worker unless DATABASE_URL is configured")
     worker_id = os.getenv("HUNTER_WORKER_ID") or (
         f"{socket.gethostname()}:{uuid.uuid4().hex[:12]}"
     )
