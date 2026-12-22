@@ -1,0 +1,65 @@
+# Cloud auto-apply implementation plan
+
+## Current verified state
+
+- `worker.py` is the existing orchestration pipeline. Keep it as the single source of truth for discovery, ranking, duplicate checks, application limits, resume validation, and result reporting.
+- `application_approval.py` is the fail-closed global live-application gate (`AUTO_APPLY_APPROVED`).
+- Browser submission is currently performed by local Playwright adapters in `browser_apply.py` and `external_form_apply.py`. These launch a Chromium process in the worker environment; they do not attach to the user's desktop browser.
+- `browseract_client.py` starts and observes configured BrowserAct workflows. It does not define a generic job-application form-filling contract.
+- `cloud-browser-agent/` is a separate Flask prototype. Its current Playwright endpoints only inspect public pages. Its task list is process-local memory and is lost on restart. The UI explicitly says it does not log in or submit applications.
+- The manual GitHub Actions workflow `.github/workflows/run-hunter.yml` queues a draft run and waits for Telegram confirmation. It is not the production hourly scheduler.
+
+## Target architecture
+
+1. Preserve `worker.py` as the sole orchestrator. Do not create a second job-discovery or application queue in the cloud UI.
+2. Introduce a browser-executor interface with a stable contract: submit a lead plus a prepared proposal; return one of `SUBMITTED`, `NEEDS_HUMAN`, `NEEDS_CONFIRMATION`, `SKIPPED`, or `FAILED`, with a machine-readable reason.
+3. Keep site-specific adapters. Prefer the existing Playwright adapters where supported; use a remote browser provider only where it provides a documented, testable capability the current adapter lacks.
+4. Persist browser sessions and task state in a durable store. Never store passwords or one-time codes in job records or logs. Session state must be encrypted at rest and scoped per user/site.
+5. Apply all existing gates before browser execution: explicit global approval, browser-channel enablement, verified resume, host allowlist, duplicate check, per-hour/day/week limits, and application time policy.
+6. Treat CAPTCHA, MFA, unexpected required questions, ambiguous forms, and unverified submission as non-success outcomes. Never bypass challenges or report success based only on clicking Submit.
+7. Emit structured, redacted audit events for each attempt. Do not log resume contents, cover letters, credentials, cookies, or session storage.
+
+## Configuration contract (proposed; not enabled by this document)
+
+- `AUTO_APPLY_APPROVED=1`: existing global live-send approval.
+- `AUTO_BROWSER_APPLY=1`: existing browser-channel switch; must remain independently required.
+- `BROWSER_EXECUTOR=playwright|browseract`: select an explicitly implemented executor. Do not accept unknown values.
+- `BROWSER_SESSION_STORE_URL`: durable encrypted session/task storage connection, if required by the chosen provider.
+- Provider credentials and profile/session identifiers belong only in the deployment secret store, never in source control.
+
+No live-application environment variable should be enabled by a code change or deployment default. The default must remain draft-only.
+
+## Implementation sequence
+
+### Phase 1 — executor contract and safety tests
+- Add the executor interface and deterministic unit tests with mocked browser/provider responses.
+- Add tests proving that each approval, resume, allowlist, duplicate, and limit gate blocks execution when unmet.
+- Add explicit tests for challenge and ambiguous-form outcomes.
+
+### Phase 2 — durable state and remote sessions
+- Select and configure a supported remote browser/session provider.
+- Add encrypted durable storage and recovery/expiry behavior.
+- Add health checks that distinguish provider misconfiguration from temporary outages.
+
+### Phase 3 — worker integration
+- Route eligible leads from the existing dispatcher to the selected executor.
+- Keep existing adapters as fallbacks only where explicitly configured.
+- Verify submission using provider/browser evidence and persist the outcome before reporting it.
+
+### Phase 4 — staged rollout
+- Run in inspect/draft mode first.
+- Run a small allowlisted test cohort with live submission disabled.
+- Enable live submission only after the owner configures secrets, verifies the account sessions and resumes, and explicitly turns on both approval gates.
+
+## Acceptance criteria
+
+- The scheduled worker runs without a desktop browser or manual local process.
+- Restarting the cloud service does not lose queued tasks, session metadata, or application outcomes.
+- A disabled approval gate results in zero submit actions.
+- A missing/invalid resume, duplicate, over-limit lead, non-allowlisted host, CAPTCHA, MFA, or unknown required question never produces a `SUBMITTED` result.
+- Every `SUBMITTED` result has verifiable post-submit evidence and a durable audit record.
+- Tests cover success, timeout, provider outage, challenge, duplicate, and restart/recovery paths.
+
+## Important boundary
+
+This branch is an implementation plan only. It does not turn on automatic applications, change deployment secrets, or submit applications. The current repository does not yet contain a documented remote-browser workflow that can safely complete authenticated application forms end to end; that integration must be implemented and tested before claiming autonomous operation.
