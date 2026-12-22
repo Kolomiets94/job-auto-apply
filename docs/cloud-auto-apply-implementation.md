@@ -4,7 +4,7 @@
 
 - `worker.py` is the existing orchestration pipeline. Keep it as the single source of truth for discovery, ranking, duplicate checks, application limits, resume validation, and result reporting.
 - `application_approval.py` is the fail-closed global live-application gate (`AUTO_APPLY_APPROVED`).
-- Browser submission is currently performed by local Playwright adapters in `browser_apply.py` and `external_form_apply.py`. These launch a Chromium process in the worker environment; they do not attach to the user's desktop browser.
+- Browser submission is performed by site-specific Playwright adapters in `browser_apply.py` and `external_form_apply.py`. They now use `browser_runtime.py`, which can connect to a hosted Chromium session through `BROWSER_CDP_URL`; without that setting they retain the local Playwright behavior.
 - `browseract_client.py` starts and observes configured BrowserAct workflows. It does not define a generic job-application form-filling contract.
 - `cloud-browser-agent/` is a separate Flask prototype. Its current Playwright endpoints only inspect public pages. Its task list is process-local memory and is lost on restart. The UI explicitly says it does not log in or submit applications.
 - The manual GitHub Actions workflow `.github/workflows/run-hunter.yml` queues a draft run and waits for Telegram confirmation. It is not the production hourly scheduler.
@@ -28,7 +28,7 @@
 - `HH_STORAGE_STATE_JSON`: existing authenticated HH session state, supplied as a deployment secret when HH applications are intended. Treat it as a credential; never commit or log it.
 
 The first remote-browser adapter uses Playwright's CDP connection, not a provider-specific SDK. A compatible hosted Chromium provider must issue a CDP endpoint for each worker session. Provider-side persistence/session lifecycle still needs to be configured and verified before unattended production use.
-- `BROWSER_SESSION_STORE_URL`: durable encrypted session/task storage connection, if required by the chosen provider.
+- Durable session/task storage is a future implementation item; no storage URL is consumed by the current adapter.
 - Provider credentials and profile/session identifiers belong only in the deployment secret store, never in source control.
 
 No live-application environment variable should be enabled by a code change or deployment default. The default must remain draft-only.
@@ -36,13 +36,15 @@ No live-application environment variable should be enabled by a code change or d
 ## Implementation sequence
 
 ### Phase 1 — executor contract and safety tests
-- Add the executor interface and deterministic unit tests with mocked browser/provider responses.
-- Add tests proving that each approval, resume, allowlist, duplicate, and limit gate blocks execution when unmet.
-- Add explicit tests for challenge and ambiguous-form outcomes.
+- Added a normalized, fail-closed browser result contract and dispatcher integration.
+- Added a shared Playwright runtime that supports remote CDP and refuses local fallback when a configured remote endpoint fails.
+- Added unit tests for the executor contract and remote/local browser selection. Full CI validation is pending.
+- Broader gate, challenge, and ambiguous-form regression coverage remains part of validation.
 
 ### Phase 2 — durable state and remote sessions
-- Select and configure a supported remote browser/session provider.
-- Add encrypted durable storage and recovery/expiry behavior.
+- Select and configure a supported remote browser/session provider and supply its CDP endpoint as `BROWSER_CDP_URL`.
+- Verify provider-side session lifecycle, isolation, expiry, and reconnection behavior.
+- Add encrypted durable storage and recovery/expiry behavior for session metadata and task state.
 - Add health checks that distinguish provider misconfiguration from temporary outages.
 
 ### Phase 3 — worker integration
@@ -66,4 +68,4 @@ No live-application environment variable should be enabled by a code change or d
 
 ## Important boundary
 
-This branch is an implementation plan only. It does not turn on automatic applications, change deployment secrets, or submit applications. The current repository does not yet contain a documented remote-browser workflow that can safely complete authenticated application forms end to end; that integration must be implemented and tested before claiming autonomous operation.
+This branch now contains a remote-CDP connection adapter and routes the existing site-specific Playwright application handlers through it. It is not yet a complete unattended cloud deployment: no remote browser provider has been selected or configured, no `BROWSER_CDP_URL` or session secrets have been added to Render, and durable session/task storage is not implemented. Live applications remain disabled unless the owner independently configures the existing approval gates. Do not claim autonomous operation until provider sessions, persistence, worker scheduling, and end-to-end verification are configured and tested.
