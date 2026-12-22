@@ -79,3 +79,15 @@ def test_delete_session(session_db):
     store.save_browser_session("hh", {"cookies": [], "origins": []})
     assert store.delete_browser_session("hh") is True
     assert store.load_browser_session("hh") is None
+
+
+def test_delete_session_does_not_require_decryption_key(session_db, monkeypatch):
+    store.save_browser_session("hh", {"cookies": [], "origins": []})
+    monkeypatch.delenv("BROWSER_SESSION_ENCRYPTION_KEY")
+    assert store.delete_browser_session("hh") is True
+
+
+def test_invalid_base64_characters_are_rejected(monkeypatch):
+    monkeypatch.setenv("BROWSER_SESSION_ENCRYPTION_KEY", "!" * 44)
+    with pytest.raises(store.BrowserSessionStoreError):
+        store.save_browser_session("hh", {"cookies": [], "origins": []})
