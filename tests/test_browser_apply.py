@@ -209,9 +209,26 @@ def test_storage_state_refresh_is_saved_to_encrypted_store():
         save.assert_called_once_with("hh", state)
 
 
-def test_storage_state_persistence_failure_does_not_raise():
+def test_storage_state_persistence_failure_does_not_raise(capsys):
     from unittest.mock import Mock, patch
     context = Mock()
     context.storage_state.side_effect = OSError("database unavailable")
     with patch("browser_session_store.save_browser_session", side_effect=OSError("database unavailable")):
         assert browser_apply._persist_storage_state(context) is False
+    output = capsys.readouterr().out
+    assert "[browser-session-store] save failed OSError" in output
+    assert "database unavailable" not in output
+
+
+def test_readiness_detects_encrypted_persisted_hh_session():
+    from unittest.mock import patch
+    import app
+    with patch("browser_apply._storage_state", return_value={"cookies": [{"name": "sid", "value": "redacted"}]}):
+        assert app._hh_session_state_available() is True
+
+
+def test_readiness_rejects_missing_hh_session():
+    from unittest.mock import patch
+    import app
+    with patch("browser_apply._storage_state", return_value=None):
+        assert app._hh_session_state_available() is False
