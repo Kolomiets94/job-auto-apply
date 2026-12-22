@@ -77,3 +77,17 @@ same durable queue; leases prevent two workers from owning the same task.
 - Do not reuse browser cookies pasted into chat. Rotate any session credentials
   that may have been exposed and provide fresh state only through a secure
   secret-management interface.
+
+## Free staging schedule (no paid background worker)
+
+The staging web service can consume one durable draft task inside its existing free web process. A separate Render Background Worker is not required.
+
+- The staging service must have `DRY_RUN=1`, `HUNTER_SCHEDULED_QUEUE_ENABLED=1`, and its existing staging-only `DATABASE_URL`.
+- Set `HUNTER_SCHEDULER_AUDIENCE_BASE` to the staging service origin, without a trailing slash.
+- `.github/workflows/staging-draft-hunter.yml` uses GitHub Actions OIDC and targets only the staging URL. It runs once daily and supports manual dispatch.
+- The workflow file must be present on the repository's default branch before GitHub will schedule it. Keep the staging service itself on `cloud-auto-apply`.
+- GitHub Actions usage is subject to the repository's free-plan minutes and concurrency limits.
+- Draft-only runs do not send Telegram summaries, employer messages, emails, bids, or applications. Keep every live-approval flag disabled.
+- The workflow is staging-only; do not repoint the existing production schedules.
+
+The workflow and code changes are proposed in PR #124. They are not active on the default branch until that PR is reviewed and merged.
