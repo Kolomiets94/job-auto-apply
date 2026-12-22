@@ -114,3 +114,16 @@ def test_free_tier_trigger_does_not_start_parallel_workers(monkeypatch):
     third = scheduled_worker.start_one_task(lambda: None)
     assert third is threads[1]
     third.target()
+
+
+def test_draft_worker_completes_without_outbound_telegram(monkeypatch, tmp_path):
+    _isolated_db(monkeypatch, tmp_path)
+    monkeypatch.setenv("DRY_RUN", "1")
+    scheduled_tasks.enqueue_scheduled_task("draft-without-telegram")
+
+    report = {"summary_delivery": {
+        "status": "SKIPPED",
+        "reason": "dry_run_notifications_disabled",
+    }}
+    assert scheduled_worker.process_one("test-worker", lambda: report) is True
+    assert scheduled_tasks.scheduled_task_status("draft-without-telegram")["status"] == "completed"

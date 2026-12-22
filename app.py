@@ -69,6 +69,7 @@ def _scheduler_workflow_allowed(claims):
     allowed_workflows = {
         "Kolomiets94/job-auto-apply/.github/workflows/hourly-job-hunter.yml@refs/heads/main",
         "Kolomiets94/job-auto-apply/.github/workflows/run-hunter.yml@refs/heads/main",
+        "Kolomiets94/job-auto-apply/.github/workflows/staging-draft-hunter.yml@refs/heads/main",
     }
     return (
         claims.get("repository") == "Kolomiets94/job-auto-apply"
@@ -78,8 +79,14 @@ def _scheduler_workflow_allowed(claims):
     )
 
 
-def _scheduler_claims(audience="https://job-freelance-hunter.onrender.com/run/scheduled"):
+def _scheduler_claims(audience=None):
     """Return verified GitHub Actions OIDC claims for this repository/workflow."""
+    if audience is None:
+        base = os.getenv(
+            "HUNTER_SCHEDULER_AUDIENCE_BASE",
+            "https://job-freelance-hunter.onrender.com",
+        ).strip().rstrip("/")
+        audience = base + "/run/scheduled"
     provided = request.headers.get("Authorization", "")
     if not provided.startswith("Bearer "):
         return None
@@ -459,9 +466,11 @@ def run_scheduled():
 @app.get("/run/scheduled/status/<task_id>")
 def scheduled_run_status(task_id):
     """Return one task's durable state to the same verified GitHub workflow."""
-    claims = _scheduler_claims(
-        audience="https://job-freelance-hunter.onrender.com/run/scheduled/status"
-    )
+    base = os.getenv(
+        "HUNTER_SCHEDULER_AUDIENCE_BASE",
+        "https://job-freelance-hunter.onrender.com",
+    ).strip().rstrip("/")
+    claims = _scheduler_claims(audience=base + "/run/scheduled/status")
     if not claims:
         return jsonify({"error": "unauthorized"}), 401
     if not re.fullmatch(r"(?:\d{4}-\d{2}-\d{2}T\d{2}|manual:\d+:\d+)", task_id):
@@ -596,19 +605,47 @@ def _start_one_shot_from_deploy():
 _start_one_shot_from_deploy()
 
 
+def _load_persisted_hh_session():
+    """Load only encrypted persisted HH state; never probe bootstrap cookies."""
+    try:
+        from browser_session_store import load_browser_session
+        state = load_browser_session("hh")
+        return state if isinstance(state, dict) and state.get("cookies") else None
+    except Exception as exc:
+        error_code = exc.args[0] if isinstance(exc, Exception) and exc.args else ""
+        if error_code not in {
+            "invalid_session_encryption_key",
+            "browser_session_decryption_failed",
+            "browser_session_state_too_large",
+        }:
+            error_code = "session_store_error"
+        print(
+            "[hh-readonly-diagnostic] persisted session check failed",
+            type(exc).__name__,
+            error_code,
+            flush=True,
+        )
+        return None
+
+
+def _hh_session_state_available():
+    return _load_persisted_hh_session() is not None
+
+
 def _start_hh_readonly_diagnostic():
     """Check HH login from Render's own session state; never submits applications."""
-    if not (
-        os.getenv("HH_STORAGE_STATE_JSON", "").strip()
-        or os.getenv("HH_STORAGE_STATE", "").strip()
-    ):
-        print("[hh-readonly-diagnostic] skipped: session state missing", flush=True)
+    if not _hh_session_state_available():
+        print("[hh-readonly-diagnostic] skipped: session state missing or unavailable", flush=True)
         return
 
     def run_diagnostic():
         try:
             from hh_diagnostics import diagnose
-            result = diagnose()
+            persisted_state = _load_persisted_hh_session()
+            if persisted_state is None:
+                print("[hh-readonly-diagnostic] skipped: encrypted session unavailable", flush=True)
+                return
+            result = diagnose(storage_state=persisted_state)
             safe_result = {
                 key: result.get(key)
                 for key in ("api", "api_http_status", "session", "web_search")
@@ -635,10 +672,7 @@ _start_hh_readonly_diagnostic()
 def application_readiness():
     """Expose configuration presence only; never return secrets, tokens or resume data."""
     from application_approval import live_applications_approved
-    hh_session = bool(
-        os.getenv("HH_STORAGE_STATE_JSON", "").strip()
-        or os.getenv("HH_STORAGE_STATE", "").strip()
-    )
+    hh_session = _hh_session_state_available()
     smtp_configured = all(
         os.getenv(key, "").strip()
         for key in ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD")

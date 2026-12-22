@@ -54,15 +54,22 @@ def process_one(worker_id, run_worker):
 
         report = run_worker()
         delivery = report.get("summary_delivery") if isinstance(report, dict) else None
-        if not isinstance(delivery, dict) or delivery.get("status") != "SENT":
-            reason = delivery.get("reason", "telegram_delivery_not_confirmed") if isinstance(delivery, dict) else "telegram_delivery_not_confirmed"
+        dry_run = os.getenv("DRY_RUN", "").strip().lower() in ("1", "true", "yes")
+        dry_run_skip = (
+            dry_run
+            and isinstance(delivery, dict)
+            and delivery.get("status") == "SKIPPED"
+            and delivery.get("reason") == "dry_run_notifications_disabled"
+        )
+        if not isinstance(delivery, dict) or (delivery.get("status") != "SENT" and not dry_run_skip):
+            reason = delivery.get("reason", "summary_delivery_not_confirmed") if isinstance(delivery, dict) else "summary_delivery_not_confirmed"
             raise RuntimeError(f"scheduled run did not confirm Telegram summary delivery: {reason}")
 
         if not lost_lease.is_set():
             finish_scheduled_task(task["id"], worker_id)
             print(
-                "[scheduled-worker] completed with Telegram confirmation",
-                {"task_id": task["id"], "telegram_parts": delivery.get("parts", 0)},
+                "[scheduled-worker] completed",
+                {"task_id": task["id"], "telegram_parts": delivery.get("parts", 0), "telegram_skipped": dry_run_skip},
                 flush=True,
             )
     except Exception as exc:
@@ -105,6 +112,10 @@ def start_one_task(run_worker):
 def main():
     if os.getenv("DRY_RUN", "").strip().lower() not in ("1", "true", "yes"):
         raise SystemExit("Refusing to start scheduled worker unless DRY_RUN=1")
+    if os.getenv("HUNTER_SCHEDULED_QUEUE_ENABLED", "").strip().lower() not in ("1", "true", "yes"):
+        raise SystemExit("Refusing to start scheduled worker unless HUNTER_SCHEDULED_QUEUE_ENABLED=1")
+    if not os.getenv("DATABASE_URL", "").strip():
+        raise SystemExit("Refusing to start scheduled worker unless DATABASE_URL is configured")
     worker_id = os.getenv("HUNTER_WORKER_ID") or (
         f"{socket.gethostname()}:{uuid.uuid4().hex[:12]}"
     )

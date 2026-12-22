@@ -27,6 +27,17 @@ def test_storage_state_from_json_secret(monkeypatch):
     assert browser_apply._storage_state() == state
 
 
+def test_persisted_session_takes_precedence_over_bootstrap_secret(monkeypatch):
+    from unittest.mock import patch
+
+    bootstrap = {"cookies": [{"name": "bootstrap", "value": "old"}], "origins": []}
+    persisted = {"cookies": [{"name": "sid", "value": "refreshed"}], "origins": []}
+    monkeypatch.setenv("HH_STORAGE_STATE_JSON", json.dumps(bootstrap))
+    with patch("browser_session_store.load_browser_session", return_value=persisted) as load:
+        assert browser_apply._storage_state() == persisted
+        load.assert_called_once_with("hh")
+
+
 def test_invalid_storage_state_json_is_ignored(monkeypatch):
     monkeypatch.setenv("HH_STORAGE_STATE_JSON", "{not-json")
     assert browser_apply._storage_state() is None
@@ -176,3 +187,57 @@ def test_hh_technical_skills_answer_uses_only_confirmed_skills():
     assert "Figma" not in answer
     assert "Vite" not in answer
     assert "Webpack" not in answer
+
+
+def test_storage_state_falls_back_to_encrypted_persistent_store(monkeypatch):
+    monkeypatch.delenv("HH_STORAGE_STATE_JSON", raising=False)
+    monkeypatch.delenv("HH_STORAGE_STATE", raising=False)
+    state = {"cookies": [{"name": "sid", "value": "persisted"}], "origins": []}
+    from unittest.mock import patch
+    with patch("browser_session_store.load_browser_session", return_value=state) as load:
+        assert browser_apply._storage_state() == state
+        load.assert_called_once_with("hh")
+
+
+def test_storage_state_refresh_is_saved_to_encrypted_store():
+    from unittest.mock import Mock, patch
+    context = Mock()
+    state = {"cookies": [{"name": "sid", "value": "rotated"}], "origins": []}
+    context.storage_state.return_value = state
+    with patch("browser_session_store.save_browser_session", return_value=True) as save:
+        assert browser_apply._persist_storage_state(context) is True
+        save.assert_called_once_with("hh", state)
+
+
+def test_storage_state_persistence_failure_does_not_raise(capsys):
+    from unittest.mock import Mock, patch
+    context = Mock()
+    context.storage_state.side_effect = OSError("database unavailable")
+    with patch("browser_session_store.save_browser_session", side_effect=OSError("database unavailable")):
+        assert browser_apply._persist_storage_state(context) is False
+    output = capsys.readouterr().out
+    assert "[browser-session-store] save failed OSError" in output
+    assert "database unavailable" not in output
+
+
+def test_readiness_detects_encrypted_persisted_hh_session():
+    from unittest.mock import patch
+    import app
+    state = {"cookies": [{"name": "sid", "value": "redacted"}]}
+    with patch("browser_session_store.load_browser_session", return_value=state):
+        assert app._hh_session_state_available() is True
+
+
+def test_readiness_rejects_missing_hh_session():
+    from unittest.mock import patch
+    import app
+    with patch("browser_session_store.load_browser_session", return_value=None):
+        assert app._hh_session_state_available() is False
+
+
+def test_startup_diagnostic_does_not_use_bootstrap_cookie_environment(monkeypatch):
+    from unittest.mock import patch
+    import app
+    monkeypatch.setenv("HH_STORAGE_STATE_JSON", '{"cookies":[{"name":"sid","value":"unsafe"}]}')
+    with patch("browser_session_store.load_browser_session", return_value=None):
+        assert app._hh_session_state_available() is False

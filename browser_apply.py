@@ -9,6 +9,7 @@ import re
 from typing import Dict
 from application_schedule import application_time_allowed
 from application_approval import live_applications_approved
+from browser_runtime import BrowserRuntimeError, launch_browser
 
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import sync_playwright
@@ -36,6 +37,15 @@ def _looks_like_challenge(page):
 def _storage_state(storage_state=None):
     if storage_state:
         return storage_state
+
+    # Prefer the refreshed encrypted session on every subsequent run. The
+    # environment variable is a bootstrap source only; otherwise it would
+    # overwrite the rotated cookies after every browser restart.
+    from browser_session_store import load_browser_session
+    persisted = load_browser_session("hh")
+    if persisted:
+        return persisted
+
     raw = os.getenv("HH_STORAGE_STATE_JSON", "").strip()
     if raw:
         try:
@@ -49,7 +59,25 @@ def _storage_state(storage_state=None):
             return json.loads(raw)
         except (ValueError, OSError, EOFError):
             return None
-    return os.getenv("HH_STORAGE_STATE", "").strip() or None
+    legacy = os.getenv("HH_STORAGE_STATE", "").strip()
+    return legacy or None
+
+
+def _persist_storage_state(context):
+    """Persist refreshed cookies only when encryption is explicitly configured."""
+    if context is None:
+        return False
+    try:
+        from browser_session_store import save_browser_session
+        return save_browser_session("hh", context.storage_state())
+    except Exception as exc:
+        # Keep submission outcomes stable, but emit a non-sensitive diagnostic.
+        print(
+            "[browser-session-store] save failed",
+            type(exc).__name__,
+            flush=True,
+        )
+        return False
 
 
 def _visible(locator):
@@ -310,8 +338,10 @@ def apply_hh(lead: Dict, proposal: str, storage_state=None) -> Dict[str, str]:
 
     vacancy_url = raw_url.split("?")[0]
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=os.getenv("BROWSER_HEADLESS", "1") != "0")
+        browser = None
+        context = None
         try:
+            browser = launch_browser(p)
             context = browser.new_context(storage_state=state, locale="ru-RU")
             page = context.new_page()
             page.goto(vacancy_url, wait_until="domcontentloaded", timeout=45000)
@@ -395,10 +425,19 @@ def apply_hh(lead: Dict, proposal: str, storage_state=None) -> Dict[str, str]:
                 return {"status": "SUBMITTED", "reason": "browser_hh_sent"}
             return {"status": "NEEDS_CONFIRMATION", "reason": "submission_not_confirmed"}
 
+        except BrowserRuntimeError as exc:
+            return {"status": "FAILED", "reason": str(exc)}
         except PlaywrightTimeoutError:
             return {"status": "FAILED", "reason": "browser_timeout"}
         finally:
-            browser.close()
+            if context is not None:
+                _persist_storage_state(context)
+                try:
+                    context.close()
+                except Exception:
+                    pass
+            if browser is not None:
+                browser.close()
 
 
 
@@ -452,8 +491,9 @@ def apply_remote_job(lead: Dict, proposal: str) -> Dict[str, str]:
         return {"status": "NEEDS_HUMAN", "reason": "remote_job_identity_missing"}
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=os.getenv("BROWSER_HEADLESS", "1") != "0")
+        browser = None
         try:
+            browser = launch_browser(p)
             page = browser.new_page(locale="ru-RU")
             page.goto(raw_url, wait_until="domcontentloaded", timeout=45000)
             page.wait_for_timeout(900)
@@ -560,10 +600,13 @@ def apply_remote_job(lead: Dict, proposal: str) -> Dict[str, str]:
                 }
             # Never infer success from a click alone.
             return {"status": "NEEDS_CONFIRMATION", "reason": "submission_not_confirmed"}
+        except BrowserRuntimeError as exc:
+            return {"status": "FAILED", "reason": str(exc)}
         except PlaywrightTimeoutError:
             return {"status": "FAILED", "reason": "browser_timeout"}
         finally:
-            browser.close()
+            if browser is not None:
+                browser.close()
 
 
 def dispatch_browser(lead: Dict, proposal: str) -> Dict[str, str]:
