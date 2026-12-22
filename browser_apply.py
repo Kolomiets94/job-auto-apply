@@ -37,6 +37,15 @@ def _looks_like_challenge(page):
 def _storage_state(storage_state=None):
     if storage_state:
         return storage_state
+
+    # Prefer the refreshed encrypted session on every subsequent run. The
+    # environment variable is a bootstrap source only; otherwise it would
+    # overwrite the rotated cookies after every browser restart.
+    from browser_session_store import load_browser_session
+    persisted = load_browser_session("hh")
+    if persisted:
+        return persisted
+
     raw = os.getenv("HH_STORAGE_STATE_JSON", "").strip()
     if raw:
         try:
@@ -51,10 +60,7 @@ def _storage_state(storage_state=None):
         except (ValueError, OSError, EOFError):
             return None
     legacy = os.getenv("HH_STORAGE_STATE", "").strip()
-    if legacy:
-        return legacy
-    from browser_session_store import load_browser_session
-    return load_browser_session("hh")
+    return legacy or None
 
 
 def _persist_storage_state(context):
