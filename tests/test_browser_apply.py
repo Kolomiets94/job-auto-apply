@@ -27,6 +27,17 @@ def test_storage_state_from_json_secret(monkeypatch):
     assert browser_apply._storage_state() == state
 
 
+def test_persisted_session_takes_precedence_over_bootstrap_secret(monkeypatch):
+    from unittest.mock import patch
+
+    bootstrap = {"cookies": [{"name": "bootstrap", "value": "old"}], "origins": []}
+    persisted = {"cookies": [{"name": "sid", "value": "refreshed"}], "origins": []}
+    monkeypatch.setenv("HH_STORAGE_STATE_JSON", json.dumps(bootstrap))
+    with patch("browser_session_store.load_browser_session", return_value=persisted) as load:
+        assert browser_apply._storage_state() == persisted
+        load.assert_called_once_with("hh")
+
+
 def test_invalid_storage_state_json_is_ignored(monkeypatch):
     monkeypatch.setenv("HH_STORAGE_STATE_JSON", "{not-json")
     assert browser_apply._storage_state() is None
