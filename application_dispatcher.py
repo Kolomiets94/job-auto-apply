@@ -13,6 +13,7 @@ from email.message import EmailMessage
 from application_schedule import application_time_allowed
 from application_approval import live_applications_approved
 from browser_apply import dispatch_browser
+from browser_executor import normalize_browser_result
 from freelancehunt_adapter import add_bid
 
 
@@ -80,7 +81,7 @@ def dispatch(lead, proposal):
     if email_result is not None:
         return email_result
 
-    browser_result = dispatch_browser(lead, proposal)
+    browser_result = normalize_browser_result(dispatch_browser(lead, proposal))
     if browser_result.get("reason") != "unsupported_browser_source":
         return browser_result
 
