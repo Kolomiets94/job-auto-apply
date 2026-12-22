@@ -27,7 +27,12 @@ def _encryption_key():
     if not encoded:
         return None
     try:
-        key = base64.b64decode(encoded.encode("ascii"), altchars=b"-_", validate=True)
+        # Accept both padded and unpadded URL-safe base64 (e.g. token_urlsafe(32)).
+        raw = encoded.encode("ascii")
+        if len(raw) % 4 == 1:
+            raise ValueError("invalid base64 length")
+        raw += b"=" * ((-len(raw)) % 4)
+        key = base64.b64decode(raw, altchars=b"-_", validate=True)
     except Exception as exc:
         raise BrowserSessionStoreError("invalid_session_encryption_key") from exc
     if len(key) != 32:
