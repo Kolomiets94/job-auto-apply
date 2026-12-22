@@ -26,7 +26,7 @@
 - `BROWSER_CDP_URL`: optional secret WebSocket/HTTP CDP endpoint for a hosted Chromium session. When set, the worker connects to that remote browser and does not fall back to local Chromium if the endpoint fails.
 - `BROWSER_CDP_TIMEOUT_MS`: bounded connection timeout (1,000–120,000 ms; default 30,000).
 - `HH_STORAGE_STATE_JSON`: optional bootstrap state for the first authenticated HH session. Treat it as a credential; never commit or log it.
-- `BROWSER_SESSION_ENCRYPTION_KEY`: required to persist refreshed HH storage state. It must be URL-safe base64 encoding of exactly 32 random bytes (AES-256-GCM). Without it, database session persistence is disabled.
+- `BROWSER_SESSION_ENCRYPTION_KEY`: required to persist refreshed HH storage state. It must be URL-safe base64 encoding of exactly 32 random bytes (AES-256-GCM). Without it, database session persistence is disabled. Encrypted records expire after 30 days by default; `BROWSER_SESSION_TTL_DAYS` can set a bounded 1–365 day lifetime.
 - `DATABASE_URL`: use the same durable PostgreSQL database already used by `queue_store.py`; do not rely on the local SQLite file on an ephemeral cloud filesystem.
 
 The first remote-browser adapter uses Playwright's CDP connection, not a provider-specific SDK. A compatible hosted Chromium provider must issue a CDP endpoint for each worker session. The encrypted session store saves updated cookies/origins in the shared database after each HH browser run; the database stores ciphertext only. The existing scheduled task queue already persists tasks with leases and can reclaim abandoned work after a worker crash.
@@ -39,13 +39,13 @@ No live-application environment variable should be enabled by a code change or d
 ### Phase 1 — executor contract and safety tests
 - Added a normalized, fail-closed browser result contract and dispatcher integration.
 - Added a shared Playwright runtime that supports remote CDP and refuses local fallback when a configured remote endpoint fails.
-- Added unit tests for the executor contract and remote/local browser selection. Full CI validation is pending.
+- Added unit tests for the executor contract and remote/local browser selection. GitHub Actions passed on the prior PR head; the newest session-expiry commit still requires a fresh CI run.
 - Broader gate, challenge, and ambiguous-form regression coverage remains part of validation.
 
 ### Phase 2 — durable state and remote sessions
-- Added AES-256-GCM encrypted browser session storage backed by the existing PostgreSQL/SQLite database abstraction.
+- Added AES-256-GCM encrypted browser session storage backed by the existing PostgreSQL/SQLite database abstraction, with a default 30-day expiry and a configurable 1–365 day TTL. Expired ciphertext is deleted on read.
 - HH adapter now loads the stored session when no bootstrap session environment variable is provided, and saves refreshed browser state after each run.
-- Added tests for encrypted round-trip, wrong-key rejection, missing-key behavior, deletion, and adapter integration.
+- Added tests for encrypted round-trip, wrong-key rejection, missing-key behavior, deletion, expiry, TTL bounds, and adapter integration.
 - The existing scheduled-task queue already persists work and reclaims expired worker leases; no duplicate queue was introduced.
 - Still required operationally: configure a durable `DATABASE_URL`, generate and store `BROWSER_SESSION_ENCRYPTION_KEY`, and configure a compatible remote browser provider.
 
