@@ -3,7 +3,8 @@ import requests
 from browser_apply import _storage_state
 
 
-def diagnose():
+def diagnose(storage_state=None):
+    """Run read-only checks; callers may supply a trusted persisted session."""
     result = {"api": "not_checked", "session": "not_checked"}
     try:
         response = requests.get(
@@ -17,7 +18,7 @@ def diagnose():
     except requests.RequestException as exc:
         result["api"] = type(exc).__name__
 
-    state = _storage_state()
+    state = storage_state if storage_state is not None else _storage_state()
     if not isinstance(state, dict) or not state.get("cookies"):
         result["session"] = "missing_or_invalid"
         return result
