@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
 from application_schedule import application_time_allowed
 from application_approval import live_applications_approved
+from browser_runtime import BrowserRuntimeError, launch_browser
 
 
 def allowed_host(url):
@@ -36,7 +37,7 @@ def apply_external(lead, proposal):
         return {"status": "NEEDS_HUMAN", "reason": "external_identity_missing", "apply_url": url}
 
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=os.getenv("BROWSER_HEADLESS", "1") != "0")
+        browser = launch_browser(playwright)
         try:
             page = browser.new_page(locale="ru-RU")
             page.goto(url, wait_until="domcontentloaded", timeout=45000)
@@ -122,6 +123,8 @@ def apply_external(lead, proposal):
             if any(term in body and term not in before_submit for term in success_phrases):
                 return {"status": "SUBMITTED", "reason": "external_form_confirmed"}
             return {"status": "NEEDS_CONFIRMATION", "reason": "external_submission_unconfirmed", "apply_url": url}
+        except BrowserRuntimeError as exc:
+            return {"status": "FAILED", "reason": str(exc), "apply_url": url}
         except PlaywrightTimeoutError:
             return {"status": "FAILED", "reason": "external_browser_timeout", "apply_url": url}
         finally:
