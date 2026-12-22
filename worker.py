@@ -1186,13 +1186,20 @@ def run(force_dry_run=False):
         summary_message += "\n\nФриланс — резервный вариант:"
         for lead in freelance_review[:5]:
             summary_message += f"\n- {str(lead.get('title') or 'Заказ')[:90]} [{lead.get('source') or '?'}]\n{lead.get('url') or ''}"
-    try:
-        summary_delivery = send_message(summary_message)
-    except Exception as exc:
+    if dry_run:
+        # Draft-only staging runs must never send outbound Telegram messages.
         summary_delivery = {
-            "status": "FAILED",
-            "reason": type(exc).__name__,
+            "status": "SKIPPED",
+            "reason": "dry_run_notifications_disabled",
         }
+    else:
+        try:
+            summary_delivery = send_message(summary_message)
+        except Exception as exc:
+            summary_delivery = {
+                "status": "FAILED",
+                "reason": type(exc).__name__,
+            }
 
     print(f"[telegram] summary delivery: {summary_delivery}", flush=True)
     return {
