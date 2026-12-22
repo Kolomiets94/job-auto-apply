@@ -229,8 +229,10 @@ def test_draft_run_prepares_letter_without_dispatch_or_state_change(monkeypatch)
          patch.object(worker, "set_state") as set_state, \
          patch.object(worker, "dispatch") as dispatch, \
          patch.object(worker, "send_notification", return_value={"status": "SENT"}) as alert, \
-         patch.object(worker, "send_message", return_value={"status": "SENT"}):
+         patch.object(worker, "send_message", return_value={"status": "SENT"}) as send_message:
         report = worker.run()
+    send_message.assert_not_called()
+    assert report["summary_delivery"] == {"status": "SKIPPED", "reason": "dry_run_notifications_disabled"}
     assert report["stats"]["submitted"] == 0
     assert report["stats"]["drafted"] == 1
     assert report["results"][0]["status"] == "DRAFT"
