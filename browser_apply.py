@@ -311,8 +311,9 @@ def apply_hh(lead: Dict, proposal: str, storage_state=None) -> Dict[str, str]:
 
     vacancy_url = raw_url.split("?")[0]
     with sync_playwright() as p:
-        browser = launch_browser(p)
+        browser = None
         try:
+            browser = launch_browser(p)
             context = browser.new_context(storage_state=state, locale="ru-RU")
             page = context.new_page()
             page.goto(vacancy_url, wait_until="domcontentloaded", timeout=45000)
@@ -401,7 +402,8 @@ def apply_hh(lead: Dict, proposal: str, storage_state=None) -> Dict[str, str]:
         except PlaywrightTimeoutError:
             return {"status": "FAILED", "reason": "browser_timeout"}
         finally:
-            browser.close()
+            if browser is not None:
+                browser.close()
 
 
 
@@ -455,8 +457,9 @@ def apply_remote_job(lead: Dict, proposal: str) -> Dict[str, str]:
         return {"status": "NEEDS_HUMAN", "reason": "remote_job_identity_missing"}
 
     with sync_playwright() as p:
-        browser = launch_browser(p)
+        browser = None
         try:
+            browser = launch_browser(p)
             page = browser.new_page(locale="ru-RU")
             page.goto(raw_url, wait_until="domcontentloaded", timeout=45000)
             page.wait_for_timeout(900)
@@ -568,7 +571,8 @@ def apply_remote_job(lead: Dict, proposal: str) -> Dict[str, str]:
         except PlaywrightTimeoutError:
             return {"status": "FAILED", "reason": "browser_timeout"}
         finally:
-            browser.close()
+            if browser is not None:
+                browser.close()
 
 
 def dispatch_browser(lead: Dict, proposal: str) -> Dict[str, str]:
