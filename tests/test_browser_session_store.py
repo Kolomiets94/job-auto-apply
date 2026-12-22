@@ -66,6 +66,16 @@ def test_wrong_encryption_key_fails_closed(session_db, monkeypatch):
         store.load_browser_session("hh")
 
 
+def test_unpadded_urlsafe_key_is_accepted(session_db, monkeypatch):
+    monkeypatch.setenv(
+        "BROWSER_SESSION_ENCRYPTION_KEY",
+        base64.urlsafe_b64encode(b"u" * 32).decode("ascii").rstrip("="),
+    )
+    state = {"cookies": [], "origins": []}
+    assert store.save_browser_session("hh", state) is True
+    assert store.load_browser_session("hh") == state
+
+
 def test_invalid_key_length_is_rejected(monkeypatch):
     monkeypatch.setenv(
         "BROWSER_SESSION_ENCRYPTION_KEY",
