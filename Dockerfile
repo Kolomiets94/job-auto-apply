@@ -6,6 +6,7 @@ ENV PYTHONUNBUFFERED=1 \
 
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
+RUN python -c "from playwright.sync_api import sync_playwright; p=sync_playwright().start(); b=p.chromium.launch(headless=True); print('Chromium smoke test:', b.version); b.close(); p.stop()"
 
 COPY . .
 
