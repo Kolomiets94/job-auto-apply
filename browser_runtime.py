@@ -1,9 +1,9 @@
 """Browser connection factory for local or remote Playwright Chromium.
 
-Set BROWSER_CDP_URL to use a hosted browser session (for example a
-Browserless/Browserbase CDP endpoint). The endpoint is a secret and must never
-be logged. If it is configured but unavailable, callers fail closed; there is
-no silent fallback to a local browser.
+Set BROWSER_PROVIDER=browser_use with BROWSER_USE_CDP_URL to connect to an
+existing Browser Use Cloud session, or use BROWSER_CDP_URL for a generic CDP
+endpoint. Endpoints are secrets and must never be logged. Remote connection
+failures are closed; there is no silent fallback to a local browser.
 """
 import os
 from urllib.parse import urlsplit
@@ -28,7 +28,11 @@ def launch_browser(playwright):
     browser_use_endpoint = os.getenv("BROWSER_USE_CDP_URL", "").strip()
     provider = os.getenv("BROWSER_PROVIDER", "").strip().lower()
     if not provider:
-        provider = "cdp" if (configured_endpoint or browser_use_endpoint) else "local"
+        provider = (
+            "browser_use" if browser_use_endpoint
+            else "cdp" if configured_endpoint
+            else "local"
+        )
 
     if provider not in {"local", "cdp", "browser_use"}:
         raise BrowserRuntimeError("unsupported_browser_provider")
