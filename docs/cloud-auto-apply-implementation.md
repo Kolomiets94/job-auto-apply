@@ -4,7 +4,7 @@
 
 - `worker.py` is the existing orchestration pipeline. Keep it as the single source of truth for discovery, ranking, duplicate checks, application limits, resume validation, and result reporting.
 - `application_approval.py` is the fail-closed global live-application gate (`AUTO_APPLY_APPROVED`).
-- Browser submission is performed by site-specific Playwright adapters in `browser_apply.py` and `external_form_apply.py`. They now use `browser_runtime.py`, which can connect to a hosted Chromium session through `BROWSER_CDP_URL`; without that setting they retain the local Playwright behavior.
+- Browser submission is performed by site-specific Playwright adapters in `browser_apply.py` and `external_form_apply.py`. They use `browser_runtime.py`. The added `Dockerfile` uses the official Playwright Python image, which includes Chromium; on Render the default runtime is therefore a headless browser inside the cloud container. `BROWSER_CDP_URL` remains an optional override for a separately hosted CDP browser.
 - `browseract_client.py` starts and observes configured BrowserAct workflows. It does not define a generic job-application form-filling contract.
 - `cloud-browser-agent/` is a separate Flask prototype. Its current Playwright endpoints only inspect public pages. Its task list is process-local memory and is lost on restart. The UI explicitly says it does not log in or submit applications.
 - The manual GitHub Actions workflow `.github/workflows/run-hunter.yml` queues a draft run and waits for Telegram confirmation. It is not the production hourly scheduler.
@@ -23,13 +23,13 @@
 
 - `AUTO_APPLY_APPROVED=1`: existing global live-send approval.
 - `AUTO_BROWSER_APPLY=1`: existing browser-channel switch; must remain independently required.
-- `BROWSER_CDP_URL`: optional secret WebSocket/HTTP CDP endpoint for a hosted Chromium session. When set, the worker connects to that remote browser and does not fall back to local Chromium if the endpoint fails.
+- `BROWSER_CDP_URL`: optional secret WebSocket/HTTP CDP endpoint for a separately hosted Chromium session. It is not required when deploying the supplied Playwright Docker image; without it, the worker launches Chromium inside the cloud container. When set, the worker connects to that remote browser and does not fall back to container Chromium if the endpoint fails.
 - `BROWSER_CDP_TIMEOUT_MS`: bounded connection timeout (1,000–120,000 ms; default 30,000).
 - `HH_STORAGE_STATE_JSON`: optional bootstrap state for the first authenticated HH session. Treat it as a credential; never commit or log it.
 - `BROWSER_SESSION_ENCRYPTION_KEY`: required to persist refreshed HH storage state. It must be URL-safe base64 encoding of exactly 32 random bytes (AES-256-GCM). Without it, database session persistence is disabled. Encrypted records expire after 30 days by default; `BROWSER_SESSION_TTL_DAYS` can set a bounded 1–365 day lifetime.
 - `DATABASE_URL`: use the same durable PostgreSQL database already used by `queue_store.py`; do not rely on the local SQLite file on an ephemeral cloud filesystem.
 
-The first remote-browser adapter uses Playwright's CDP connection, not a provider-specific SDK. A compatible hosted Chromium provider must issue a CDP endpoint for each worker session. The encrypted session store saves updated cookies/origins in the shared database after each HH browser run; the database stores ciphertext only. The existing scheduled task queue already persists tasks with leases and can reclaim abandoned work after a worker crash.
+The supplied Docker image provides the browser runtime in the cloud container; a separate remote-browser provider is optional, not a deployment prerequisite. If an external provider is used, the adapter relies on Playwright's CDP connection rather than a provider-specific SDK. The encrypted session store saves updated cookies/origins in the shared database after each HH browser run; the database stores ciphertext only. The existing scheduled task queue already persists tasks with leases and can reclaim abandoned work after a worker crash.
 
 Infrastructure audit (2026-12-22): a Neon project named `job-auto-apply-history` is active and contains the expected `leads`, `hunter_run_tasks`, `hunter_scheduled_runs`, and `outreach` tables; the queue tables have existing rows and the `leads` schema matches the application's PostgreSQL adapter. A separate Neon project named `job-auto-apply-db` has its default branch archived. Render exposes only the presence of `DATABASE_URL`, not its value, so it is not yet verified that the deployed service points to the active `job-auto-apply-history` project. Do not change the connection until that mapping is confirmed.
 - Provider credentials and profile/session identifiers belong only in the deployment secret store, never in source control.
@@ -49,7 +49,7 @@ No live-application environment variable should be enabled by a code change or d
 - HH adapter now loads the stored session when no bootstrap session environment variable is provided, and saves refreshed browser state after each run.
 - Added tests for encrypted round-trip, wrong-key rejection, missing-key behavior, deletion, expiry, TTL bounds, and adapter integration.
 - The existing scheduled-task queue already persists work and reclaims expired worker leases; no duplicate queue was introduced.
-- Still required operationally: configure a durable `DATABASE_URL`, generate and store `BROWSER_SESSION_ENCRYPTION_KEY`, and configure a compatible remote browser provider.
+- Still required operationally: confirm that `DATABASE_URL` points to durable PostgreSQL and generate/store `BROWSER_SESSION_ENCRYPTION_KEY`. A separate browser provider is not required when using the supplied Playwright Docker image.
 
 ### Phase 3 — worker integration
 - Route eligible leads from the existing dispatcher to the selected executor.
@@ -63,7 +63,7 @@ No live-application environment variable should be enabled by a code change or d
 
 ## Acceptance criteria
 
-- The scheduled worker runs without a desktop browser or manual local process, when a compatible CDP provider is configured.
+- The scheduled worker runs without a desktop browser or manual local process when deployed from the supplied Playwright Docker image; no external CDP provider is required.
 - Restarting the cloud service does not lose queued tasks or encrypted browser session state when `DATABASE_URL` points to durable PostgreSQL and the encryption key is retained.
 - A disabled approval gate results in zero submit actions.
 - A missing/invalid resume, duplicate, over-limit lead, non-allowlisted host, CAPTCHA, MFA, or unknown required question never produces a `SUBMITTED` result.
@@ -72,4 +72,4 @@ No live-application environment variable should be enabled by a code change or d
 
 ## Important boundary
 
-This branch now contains a remote-CDP connection adapter, encrypted HH browser-session persistence, and routes the existing site-specific Playwright application handlers through it. It is not yet a complete unattended cloud deployment: no remote browser provider has been selected or configured, and no `BROWSER_CDP_URL`, `DATABASE_URL`, or encryption key has been added to Render. The main scheduled-task queue already persists work and recovers expired leases, but the cloud-browser-agent demo still has an in-memory task list. Live applications remain disabled unless the owner independently configures the existing approval gates. Do not claim autonomous operation until provider sessions, durable database configuration, worker scheduling, and end-to-end verification are configured and tested.
+This branch now contains a Playwright Docker image with Chromium, an optional remote-CDP connection adapter, encrypted HH browser-session persistence, and routes the existing site-specific Playwright application handlers through it. It is not yet a complete unattended cloud deployment: the Render service still deploys another branch, the durable target of `DATABASE_URL` has not been confirmed, and no `BROWSER_SESSION_ENCRYPTION_KEY` has been added to Render. A separate remote browser provider is optional. The main scheduled-task queue already persists work and recovers expired leases, but the cloud-browser-agent demo still has an in-memory task list. Live applications remain disabled unless the owner independently configures the existing approval gates. Do not claim autonomous operation until provider sessions, durable database configuration, worker scheduling, and end-to-end verification are configured and tested.
