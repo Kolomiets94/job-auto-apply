@@ -23,7 +23,11 @@
 
 - `AUTO_APPLY_APPROVED=1`: existing global live-send approval.
 - `AUTO_BROWSER_APPLY=1`: existing browser-channel switch; must remain independently required.
-- `BROWSER_EXECUTOR=playwright|browseract`: select an explicitly implemented executor. Do not accept unknown values.
+- `BROWSER_CDP_URL`: optional secret WebSocket/HTTP CDP endpoint for a hosted Chromium session. When set, the worker connects to that remote browser and does not fall back to local Chromium if the endpoint fails.
+- `BROWSER_CDP_TIMEOUT_MS`: bounded connection timeout (1,000–120,000 ms; default 30,000).
+- `HH_STORAGE_STATE_JSON`: existing authenticated HH session state, supplied as a deployment secret when HH applications are intended. Treat it as a credential; never commit or log it.
+
+The first remote-browser adapter uses Playwright's CDP connection, not a provider-specific SDK. A compatible hosted Chromium provider must issue a CDP endpoint for each worker session. Provider-side persistence/session lifecycle still needs to be configured and verified before unattended production use.
 - `BROWSER_SESSION_STORE_URL`: durable encrypted session/task storage connection, if required by the chosen provider.
 - Provider credentials and profile/session identifiers belong only in the deployment secret store, never in source control.
 
