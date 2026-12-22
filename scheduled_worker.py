@@ -63,7 +63,7 @@ def process_one(worker_id, run_worker):
         )
         if not isinstance(delivery, dict) or (delivery.get("status") != "SENT" and not dry_run_skip):
             reason = delivery.get("reason", "summary_delivery_not_confirmed") if isinstance(delivery, dict) else "summary_delivery_not_confirmed"
-            raise RuntimeError(f"scheduled run did not reach an accepted completion state: {reason}")
+            raise RuntimeError(f"scheduled run did not confirm Telegram summary delivery: {reason}")
 
         if not lost_lease.is_set():
             finish_scheduled_task(task["id"], worker_id)
