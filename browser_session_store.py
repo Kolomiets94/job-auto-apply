@@ -8,11 +8,14 @@ import base64
 import json
 import os
 import secrets
+from datetime import datetime, timedelta, timezone
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from queue_store import _db
 
 _MAX_STATE_BYTES = 5 * 1024 * 1024
+_DEFAULT_TTL_DAYS = 30
+_MAX_TTL_DAYS = 365
 
 
 class BrowserSessionStoreError(RuntimeError):
@@ -38,9 +41,38 @@ def _ensure_table():
             CREATE TABLE IF NOT EXISTS browser_sessions (
                 provider TEXT PRIMARY KEY,
                 ciphertext TEXT NOT NULL,
-                updated_at TEXT NOT NULL
+                updated_at TEXT NOT NULL,
+                expires_at TEXT
             )
         """)
+    # Migrate existing stores without resetting records on every invocation.
+    if os.getenv("DATABASE_URL", "").strip():
+        with _db() as connection:
+            connection.execute(
+                "ALTER TABLE browser_sessions ADD COLUMN IF NOT EXISTS expires_at TEXT"
+            )
+    else:
+        with _db() as connection:
+            try:
+                connection.execute("ALTER TABLE browser_sessions ADD COLUMN expires_at TEXT")
+            except Exception as exc:
+                if "duplicate column" not in str(exc).lower():
+                    raise
+    legacy_expiry = (datetime.now(timezone.utc) + timedelta(days=_ttl_days())).isoformat()
+    with _db() as connection:
+        connection.execute(
+            "UPDATE browser_sessions SET expires_at=? WHERE expires_at IS NULL",
+            (legacy_expiry,),
+        )
+
+
+def _ttl_days():
+    raw = os.getenv("BROWSER_SESSION_TTL_DAYS", str(_DEFAULT_TTL_DAYS))
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        value = _DEFAULT_TTL_DAYS
+    return min(max(value, 1), _MAX_TTL_DAYS)
 
 
 def save_browser_session(provider, state):
@@ -59,16 +91,18 @@ def save_browser_session(provider, state):
     nonce = secrets.token_bytes(12)
     ciphertext = AESGCM(key).encrypt(nonce, plaintext, provider.encode("utf-8"))
     encoded = base64.urlsafe_b64encode(nonce + ciphertext).decode("ascii")
-    from datetime import datetime, timezone
-    updated_at = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(timezone.utc)
+    updated_at = now.isoformat()
+    expires_at = (now + timedelta(days=_ttl_days())).isoformat()
     _ensure_table()
     with _db() as connection:
         connection.execute(
-            """INSERT INTO browser_sessions(provider,ciphertext,updated_at)
-               VALUES(?,?,?)
+            """INSERT INTO browser_sessions(provider,ciphertext,updated_at,expires_at)
+               VALUES(?,?,?,?)
                ON CONFLICT(provider) DO UPDATE SET
-                 ciphertext=excluded.ciphertext,updated_at=excluded.updated_at""",
-            (provider, encoded, updated_at),
+                 ciphertext=excluded.ciphertext,updated_at=excluded.updated_at,
+                 expires_at=excluded.expires_at""",
+            (provider, encoded, updated_at, expires_at),
         )
     return True
 
@@ -83,12 +117,18 @@ def load_browser_session(provider):
     _ensure_table()
     with _db() as connection:
         row = connection.execute(
-            "SELECT ciphertext FROM browser_sessions WHERE provider=?",
+            "SELECT ciphertext,expires_at FROM browser_sessions WHERE provider=?",
             (provider,),
         ).fetchone()
     if not row:
         return None
     try:
+        expiry = datetime.fromisoformat(row[1])
+        if expiry.tzinfo is None:
+            expiry = expiry.replace(tzinfo=timezone.utc)
+        if expiry <= datetime.now(timezone.utc):
+            delete_browser_session(provider)
+            return None
         packed = base64.urlsafe_b64decode(row[0].encode("ascii"))
         if len(packed) < 12 + 16:
             raise ValueError("truncated ciphertext")
