@@ -9,6 +9,7 @@ import re
 from typing import Dict
 from application_schedule import application_time_allowed
 from application_approval import live_applications_approved
+from browser_runtime import BrowserRuntimeError, launch_browser
 
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import sync_playwright
@@ -310,7 +311,7 @@ def apply_hh(lead: Dict, proposal: str, storage_state=None) -> Dict[str, str]:
 
     vacancy_url = raw_url.split("?")[0]
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=os.getenv("BROWSER_HEADLESS", "1") != "0")
+        browser = launch_browser(p)
         try:
             context = browser.new_context(storage_state=state, locale="ru-RU")
             page = context.new_page()
@@ -395,6 +396,8 @@ def apply_hh(lead: Dict, proposal: str, storage_state=None) -> Dict[str, str]:
                 return {"status": "SUBMITTED", "reason": "browser_hh_sent"}
             return {"status": "NEEDS_CONFIRMATION", "reason": "submission_not_confirmed"}
 
+        except BrowserRuntimeError as exc:
+            return {"status": "FAILED", "reason": str(exc)}
         except PlaywrightTimeoutError:
             return {"status": "FAILED", "reason": "browser_timeout"}
         finally:
@@ -452,7 +455,7 @@ def apply_remote_job(lead: Dict, proposal: str) -> Dict[str, str]:
         return {"status": "NEEDS_HUMAN", "reason": "remote_job_identity_missing"}
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=os.getenv("BROWSER_HEADLESS", "1") != "0")
+        browser = launch_browser(p)
         try:
             page = browser.new_page(locale="ru-RU")
             page.goto(raw_url, wait_until="domcontentloaded", timeout=45000)
@@ -560,6 +563,8 @@ def apply_remote_job(lead: Dict, proposal: str) -> Dict[str, str]:
                 }
             # Never infer success from a click alone.
             return {"status": "NEEDS_CONFIRMATION", "reason": "submission_not_confirmed"}
+        except BrowserRuntimeError as exc:
+            return {"status": "FAILED", "reason": str(exc)}
         except PlaywrightTimeoutError:
             return {"status": "FAILED", "reason": "browser_timeout"}
         finally:
