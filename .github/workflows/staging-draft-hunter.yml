@@ -1,0 +1,86 @@
+name: Staging draft-only job hunter
+
+on:
+  schedule:
+    # One daily staging run keeps GitHub Actions usage within the free allowance.
+    - cron: "23 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: staging-draft-job-hunter
+  cancel-in-progress: false
+
+jobs:
+  trigger-and-confirm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      STAGING_URL: https://job-auto-apply-cloud-test.onrender.com
+    steps:
+      - name: Trigger and verify a draft-only staging run
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          get_oidc_token() {
+            local audience="$1"
+            local encoded response
+            encoded=$(python -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$audience")
+            response=$(curl --fail --silent --show-error --retry 4 --retry-delay 10 \
+              -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+              "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${encoded}")
+            printf '%s' "$response" | python -c 'import json,sys; print(json.load(sys.stdin)["value"])'
+          }
+
+          TRIGGER_TOKEN=$(get_oidc_token "${STAGING_URL}/run/scheduled")
+          STATUS_TOKEN=$(get_oidc_token "${STAGING_URL}/run/scheduled/status")
+          test -n "$TRIGGER_TOKEN" && test -n "$STATUS_TOKEN"
+          echo "::add-mask::$TRIGGER_TOKEN"
+          echo "::add-mask::$STATUS_TOKEN"
+
+          RESPONSE=$(curl --fail-with-body --silent --show-error --retry 4 --retry-delay 10 \
+            --max-time 240 -X POST -H "Authorization: Bearer $TRIGGER_TOKEN" \
+            "${STAGING_URL}/run/scheduled")
+          echo "$RESPONSE"
+          TASK_ID=$(printf '%s' "$RESPONSE" | python -c 'import json,sys; print(json.load(sys.stdin)["task_id"])')
+          test -n "$TASK_ID"
+          STATUS_URL="${STAGING_URL}/run/scheduled/status/$TASK_ID"
+
+          for attempt in $(seq 1 24); do
+            # Repeated idempotent triggers wake a free Render instance after spin-down.
+            curl --fail-with-body --silent --show-error --max-time 240 \
+              -X POST -H "Authorization: Bearer $TRIGGER_TOKEN" \
+              "${STAGING_URL}/run/scheduled" >/dev/null
+            RESULT=$(curl --fail-with-body --silent --show-error --max-time 60 \
+              -H "Authorization: Bearer $STATUS_TOKEN" "$STATUS_URL")
+            STATE=$(printf '%s' "$RESULT" | python -c 'import json,sys; print(json.load(sys.stdin).get("status","unknown"))')
+            echo "Staging task status $attempt: $STATE"
+            case "$STATE" in
+              completed)
+                echo "Draft-only staging run completed. No Telegram summary or applications were sent."
+                exit 0
+                ;;
+              failed)
+                echo "Staging task failed: $RESULT"
+                exit 1
+                ;;
+              superseded)
+                echo "Stale staging task was superseded."
+                exit 0
+                ;;
+              pending|running)
+                sleep 30
+                ;;
+              *)
+                echo "Unexpected staging task status: $RESULT"
+                exit 1
+                ;;
+            esac
+          done
+
+          echo "Timed out waiting for staging task completion; the durable task can be retried."
+          exit 1
