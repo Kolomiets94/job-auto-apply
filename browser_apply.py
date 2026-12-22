@@ -70,8 +70,13 @@ def _persist_storage_state(context):
     try:
         from browser_session_store import save_browser_session
         return save_browser_session("hh", context.storage_state())
-    except Exception:
-        # A session-store outage must not rewrite a confirmed submission result.
+    except Exception as exc:
+        # Keep submission outcomes stable, but emit a non-sensitive diagnostic.
+        print(
+            "[browser-session-store] save failed",
+            type(exc).__name__,
+            flush=True,
+        )
         return False
 
 
