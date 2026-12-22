@@ -118,3 +118,17 @@ def test_local_provider_rejects_remote_endpoint_conflict(monkeypatch):
         assert str(exc) == "browser_provider_endpoint_conflict"
 
     playwright.chromium.launch.assert_not_called()
+
+
+
+def test_browser_use_endpoint_is_auto_detected(monkeypatch):
+    endpoint = "wss://browser-use.example/auto-session"
+    monkeypatch.delenv("BROWSER_PROVIDER", raising=False)
+    monkeypatch.delenv("BROWSER_CDP_URL", raising=False)
+    monkeypatch.setenv("BROWSER_USE_CDP_URL", endpoint)
+    playwright = Mock()
+
+    launch_browser(playwright)
+
+    playwright.chromium.connect_over_cdp.assert_called_once_with(endpoint, timeout=30000)
+    playwright.chromium.launch.assert_not_called()
