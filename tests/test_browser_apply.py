@@ -223,12 +223,21 @@ def test_storage_state_persistence_failure_does_not_raise(capsys):
 def test_readiness_detects_encrypted_persisted_hh_session():
     from unittest.mock import patch
     import app
-    with patch("browser_apply._storage_state", return_value={"cookies": [{"name": "sid", "value": "redacted"}]}):
+    state = {"cookies": [{"name": "sid", "value": "redacted"}]}
+    with patch("browser_session_store.load_browser_session", return_value=state):
         assert app._hh_session_state_available() is True
 
 
 def test_readiness_rejects_missing_hh_session():
     from unittest.mock import patch
     import app
-    with patch("browser_apply._storage_state", return_value=None):
+    with patch("browser_session_store.load_browser_session", return_value=None):
+        assert app._hh_session_state_available() is False
+
+
+def test_startup_diagnostic_does_not_use_bootstrap_cookie_environment(monkeypatch):
+    from unittest.mock import patch
+    import app
+    monkeypatch.setenv("HH_STORAGE_STATE_JSON", '{"cookies":[{"name":"sid","value":"unsafe"}]}')
+    with patch("browser_session_store.load_browser_session", return_value=None):
         assert app._hh_session_state_available() is False
