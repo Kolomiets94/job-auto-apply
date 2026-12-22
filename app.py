@@ -69,6 +69,7 @@ def _scheduler_workflow_allowed(claims):
     allowed_workflows = {
         "Kolomiets94/job-auto-apply/.github/workflows/hourly-job-hunter.yml@refs/heads/main",
         "Kolomiets94/job-auto-apply/.github/workflows/run-hunter.yml@refs/heads/main",
+        "Kolomiets94/job-auto-apply/.github/workflows/staging-draft-hunter.yml@refs/heads/main",
     }
     return (
         claims.get("repository") == "Kolomiets94/job-auto-apply"
@@ -78,8 +79,14 @@ def _scheduler_workflow_allowed(claims):
     )
 
 
-def _scheduler_claims(audience="https://job-freelance-hunter.onrender.com/run/scheduled"):
+def _scheduler_claims(audience=None):
     """Return verified GitHub Actions OIDC claims for this repository/workflow."""
+    if audience is None:
+        base = os.getenv(
+            "HUNTER_SCHEDULER_AUDIENCE_BASE",
+            "https://job-freelance-hunter.onrender.com",
+        ).strip().rstrip("/")
+        audience = base + "/run/scheduled"
     provided = request.headers.get("Authorization", "")
     if not provided.startswith("Bearer "):
         return None
@@ -459,9 +466,11 @@ def run_scheduled():
 @app.get("/run/scheduled/status/<task_id>")
 def scheduled_run_status(task_id):
     """Return one task's durable state to the same verified GitHub workflow."""
-    claims = _scheduler_claims(
-        audience="https://job-freelance-hunter.onrender.com/run/scheduled/status"
-    )
+    base = os.getenv(
+        "HUNTER_SCHEDULER_AUDIENCE_BASE",
+        "https://job-freelance-hunter.onrender.com",
+    ).strip().rstrip("/")
+    claims = _scheduler_claims(audience=base + "/run/scheduled/status")
     if not claims:
         return jsonify({"error": "unauthorized"}), 401
     if not re.fullmatch(r"(?:\d{4}-\d{2}-\d{2}T\d{2}|manual:\d+:\d+)", task_id):
