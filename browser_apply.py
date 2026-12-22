@@ -50,7 +50,23 @@ def _storage_state(storage_state=None):
             return json.loads(raw)
         except (ValueError, OSError, EOFError):
             return None
-    return os.getenv("HH_STORAGE_STATE", "").strip() or None
+    legacy = os.getenv("HH_STORAGE_STATE", "").strip()
+    if legacy:
+        return legacy
+    from browser_session_store import load_browser_session
+    return load_browser_session("hh")
+
+
+def _persist_storage_state(context):
+    """Persist refreshed cookies only when encryption is explicitly configured."""
+    if context is None:
+        return False
+    try:
+        from browser_session_store import save_browser_session
+        return save_browser_session("hh", context.storage_state())
+    except Exception:
+        # A session-store outage must not rewrite a confirmed submission result.
+        return False
 
 
 def _visible(locator):
@@ -312,6 +328,7 @@ def apply_hh(lead: Dict, proposal: str, storage_state=None) -> Dict[str, str]:
     vacancy_url = raw_url.split("?")[0]
     with sync_playwright() as p:
         browser = None
+        context = None
         try:
             browser = launch_browser(p)
             context = browser.new_context(storage_state=state, locale="ru-RU")
@@ -402,6 +419,12 @@ def apply_hh(lead: Dict, proposal: str, storage_state=None) -> Dict[str, str]:
         except PlaywrightTimeoutError:
             return {"status": "FAILED", "reason": "browser_timeout"}
         finally:
+            if context is not None:
+                _persist_storage_state(context)
+                try:
+                    context.close()
+                except Exception:
+                    pass
             if browser is not None:
                 browser.close()
 
