@@ -596,19 +596,23 @@ def _start_one_shot_from_deploy():
 _start_one_shot_from_deploy()
 
 
-def _hh_session_state_available():
-    """Check configured or encrypted persisted HH state without exposing its contents."""
+def _load_persisted_hh_session():
+    """Load only encrypted persisted HH state; never probe bootstrap cookies."""
     try:
-        from browser_apply import _storage_state
-        state = _storage_state()
-        return isinstance(state, dict) and bool(state.get("cookies"))
+        from browser_session_store import load_browser_session
+        state = load_browser_session("hh")
+        return state if isinstance(state, dict) and state.get("cookies") else None
     except Exception as exc:
         print(
-            "[hh-readonly-diagnostic] session state check failed",
+            "[hh-readonly-diagnostic] persisted session check failed",
             type(exc).__name__,
             flush=True,
         )
-        return False
+        return None
+
+
+def _hh_session_state_available():
+    return _load_persisted_hh_session() is not None
 
 
 def _start_hh_readonly_diagnostic():
@@ -620,7 +624,11 @@ def _start_hh_readonly_diagnostic():
     def run_diagnostic():
         try:
             from hh_diagnostics import diagnose
-            result = diagnose()
+            persisted_state = _load_persisted_hh_session()
+            if persisted_state is None:
+                print("[hh-readonly-diagnostic] skipped: encrypted session unavailable", flush=True)
+                return
+            result = diagnose(storage_state=persisted_state)
             safe_result = {
                 key: result.get(key)
                 for key in ("api", "api_http_status", "session", "web_search")
