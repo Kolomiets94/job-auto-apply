@@ -70,7 +70,7 @@ same durable queue; leases prevent two workers from owning the same task.
 - Deploy the code to a staging service first.
 - Configure the worker with the exact same database as the staging web service.
 - Enable the queue flag on both staging services.
-- Confirm the worker starts and reports an idle poll without claiming a task.
+- Confirm the worker stays running without startup errors and does not claim a task while the queue is empty.
 - Enqueue a harmless draft-only test task and verify one completion.
 - Do not enable live application, email, or freelance submission flags as part
   of this rollout.
