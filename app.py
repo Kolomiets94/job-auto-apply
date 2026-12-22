@@ -603,9 +603,17 @@ def _load_persisted_hh_session():
         state = load_browser_session("hh")
         return state if isinstance(state, dict) and state.get("cookies") else None
     except Exception as exc:
+        error_code = exc.args[0] if isinstance(exc, Exception) and exc.args else ""
+        if error_code not in {
+            "invalid_session_encryption_key",
+            "browser_session_decryption_failed",
+            "browser_session_state_too_large",
+        }:
+            error_code = "session_store_error"
         print(
             "[hh-readonly-diagnostic] persisted session check failed",
             type(exc).__name__,
+            error_code,
             flush=True,
         )
         return None
