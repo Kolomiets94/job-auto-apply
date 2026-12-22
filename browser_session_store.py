@@ -24,7 +24,7 @@ def _encryption_key():
     if not encoded:
         return None
     try:
-        key = base64.urlsafe_b64decode(encoded.encode("ascii"))
+        key = base64.b64decode(encoded.encode("ascii"), altchars=b"-_", validate=True)
     except Exception as exc:
         raise BrowserSessionStoreError("invalid_session_encryption_key") from exc
     if len(key) != 32:
@@ -104,9 +104,7 @@ def load_browser_session(provider):
 
 
 def delete_browser_session(provider):
-    key = _encryption_key()
-    if key is None:
-        return False
+    """Delete a stored ciphertext even when its decryption key is unavailable."""
     _ensure_table()
     with _db() as connection:
         result = connection.execute(
