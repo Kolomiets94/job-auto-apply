@@ -25,10 +25,11 @@
 - `AUTO_BROWSER_APPLY=1`: existing browser-channel switch; must remain independently required.
 - `BROWSER_CDP_URL`: optional secret WebSocket/HTTP CDP endpoint for a hosted Chromium session. When set, the worker connects to that remote browser and does not fall back to local Chromium if the endpoint fails.
 - `BROWSER_CDP_TIMEOUT_MS`: bounded connection timeout (1,000–120,000 ms; default 30,000).
-- `HH_STORAGE_STATE_JSON`: existing authenticated HH session state, supplied as a deployment secret when HH applications are intended. Treat it as a credential; never commit or log it.
+- `HH_STORAGE_STATE_JSON`: optional bootstrap state for the first authenticated HH session. Treat it as a credential; never commit or log it.
+- `BROWSER_SESSION_ENCRYPTION_KEY`: required to persist refreshed HH storage state. It must be URL-safe base64 encoding of exactly 32 random bytes (AES-256-GCM). Without it, database session persistence is disabled.
+- `DATABASE_URL`: use the same durable PostgreSQL database already used by `queue_store.py`; do not rely on the local SQLite file on an ephemeral cloud filesystem.
 
-The first remote-browser adapter uses Playwright's CDP connection, not a provider-specific SDK. A compatible hosted Chromium provider must issue a CDP endpoint for each worker session. Provider-side persistence/session lifecycle still needs to be configured and verified before unattended production use.
-- Durable session/task storage is a future implementation item; no storage URL is consumed by the current adapter.
+The first remote-browser adapter uses Playwright's CDP connection, not a provider-specific SDK. A compatible hosted Chromium provider must issue a CDP endpoint for each worker session. The encrypted session store saves updated cookies/origins in the shared database after each HH browser run; the database stores ciphertext only. The existing scheduled task queue already persists tasks with leases and can reclaim abandoned work after a worker crash.
 - Provider credentials and profile/session identifiers belong only in the deployment secret store, never in source control.
 
 No live-application environment variable should be enabled by a code change or deployment default. The default must remain draft-only.
@@ -42,10 +43,11 @@ No live-application environment variable should be enabled by a code change or d
 - Broader gate, challenge, and ambiguous-form regression coverage remains part of validation.
 
 ### Phase 2 — durable state and remote sessions
-- Select and configure a supported remote browser/session provider and supply its CDP endpoint as `BROWSER_CDP_URL`.
-- Verify provider-side session lifecycle, isolation, expiry, and reconnection behavior.
-- Add encrypted durable storage and recovery/expiry behavior for session metadata and task state.
-- Add health checks that distinguish provider misconfiguration from temporary outages.
+- Added AES-256-GCM encrypted browser session storage backed by the existing PostgreSQL/SQLite database abstraction.
+- HH adapter now loads the stored session when no bootstrap session environment variable is provided, and saves refreshed browser state after each run.
+- Added tests for encrypted round-trip, wrong-key rejection, missing-key behavior, deletion, and adapter integration.
+- The existing scheduled-task queue already persists work and reclaims expired worker leases; no duplicate queue was introduced.
+- Still required operationally: configure a durable `DATABASE_URL`, generate and store `BROWSER_SESSION_ENCRYPTION_KEY`, and configure a compatible remote browser provider.
 
 ### Phase 3 — worker integration
 - Route eligible leads from the existing dispatcher to the selected executor.
@@ -59,8 +61,8 @@ No live-application environment variable should be enabled by a code change or d
 
 ## Acceptance criteria
 
-- The scheduled worker runs without a desktop browser or manual local process.
-- Restarting the cloud service does not lose queued tasks, session metadata, or application outcomes.
+- The scheduled worker runs without a desktop browser or manual local process, when a compatible CDP provider is configured.
+- Restarting the cloud service does not lose queued tasks or encrypted browser session state when `DATABASE_URL` points to durable PostgreSQL and the encryption key is retained.
 - A disabled approval gate results in zero submit actions.
 - A missing/invalid resume, duplicate, over-limit lead, non-allowlisted host, CAPTCHA, MFA, or unknown required question never produces a `SUBMITTED` result.
 - Every `SUBMITTED` result has verifiable post-submit evidence and a durable audit record.
