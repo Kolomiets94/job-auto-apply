@@ -112,6 +112,7 @@ def _install_network_guard(context: Any, page: Any, start_url: str) -> dict[str,
             route.abort()
 
     context.route("**/*", guard)
+    context.route_web_socket("**/*", lambda websocket: websocket.close())
     context.add_init_script(
         """(() => {
           const block = event => { event.preventDefault(); event.stopImmediatePropagation(); };
@@ -146,7 +147,7 @@ def apply_external_with_ai_fill_only(lead: dict[str, Any], proposal: str) -> dic
     try:
         with sync_playwright() as playwright:
             browser = launch_browser(playwright)
-            context = browser.new_context(locale="ru-RU")
+            context = browser.new_context(locale="ru-RU", service_workers="block")
             page = context.new_page()
             network_state = _install_network_guard(context, page, url)
             page.goto(url, wait_until="domcontentloaded", timeout=45000)
