@@ -34,7 +34,7 @@ def validate_local_base_url(value: str) -> str:
         or parsed.fragment
     ):
         raise ValueError("Ollama URL must be a local loopback endpoint on port 11434.")
-    return f"http://{host}:11434"
+    return f"http://[{host}]:11434" if ":" in host else f"http://{host}:11434"
 
 
 def check_ollama_model(base_url: str, model: str) -> None:
