@@ -30,8 +30,8 @@ jobs:
             local audience="$1"
             local encoded response
             encoded=$(python -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$audience")
-            response=$(curl --fail --silent --show-error --retry 4 --retry-delay 10 \\
-              -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \\
+            response=$(curl --fail --silent --show-error --retry 4 --retry-delay 10 \
+              -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
               "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${encoded}")
             printf '%s' "$response" | python -c 'import json,sys; print(json.load(sys.stdin)["value"])'
           }
@@ -44,8 +44,8 @@ jobs:
           echo "::add-mask::$STATUS_TOKEN"
           echo "::add-mask::$RESULT_TOKEN"
 
-          RESPONSE=$(curl --fail-with-body --silent --show-error --retry 4 --retry-delay 10 \\
-            --max-time 240 -X POST -H "Authorization: Bearer $TRIGGER_TOKEN" \\
+          RESPONSE=$(curl --fail-with-body --silent --show-error --retry 4 --retry-delay 10 \
+            --max-time 240 -X POST -H "Authorization: Bearer $TRIGGER_TOKEN" \
             "${STAGING_URL}/run/scheduled")
           echo "$RESPONSE"
           TASK_ID=$(printf '%s' "$RESPONSE" | python -c 'import json,sys; print(json.load(sys.stdin)["task_id"])')
@@ -55,16 +55,16 @@ jobs:
 
           for attempt in $(seq 1 24); do
             # Repeated idempotent triggers wake a free Render instance after spin-down.
-            curl --fail-with-body --silent --show-error --max-time 240 \\
-              -X POST -H "Authorization: Bearer $TRIGGER_TOKEN" \\
+            curl --fail-with-body --silent --show-error --max-time 240 \
+              -X POST -H "Authorization: Bearer $TRIGGER_TOKEN" \
               "${STAGING_URL}/run/scheduled" >/dev/null
-            RESULT=$(curl --fail-with-body --silent --show-error --max-time 60 \\
+            RESULT=$(curl --fail-with-body --silent --show-error --max-time 60 \
               -H "Authorization: Bearer $STATUS_TOKEN" "$STATUS_URL")
             STATE=$(printf '%s' "$RESULT" | python -c 'import json,sys; print(json.load(sys.stdin).get("status","unknown"))')
             echo "Staging task status $attempt: $STATE"
             case "$STATE" in
               completed)
-                REPORT=$(curl --fail-with-body --silent --show-error --max-time 60 \\
+                REPORT=$(curl --fail-with-body --silent --show-error --max-time 60 \
                   -H "Authorization: Bearer $RESULT_TOKEN" "$REPORT_URL")
                 echo "$REPORT" | python -c '
           import json,sys
