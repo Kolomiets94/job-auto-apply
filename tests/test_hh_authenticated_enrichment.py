@@ -58,6 +58,21 @@ class FakePlaywright:
 LEAD = {"source": "hh", "title": "Junior React", "url": "https://hh.ru/vacancy/123"}
 
 
+def run_with_fake_page(page):
+    with ExitStack() as stack:
+        stack.enter_context(patch.object(
+            hh_web_search, "_storage_state",
+            return_value={"cookies": [{"name": "x", "value": "y"}]},
+        ))
+        stack.enter_context(patch.object(
+            hh_web_search, "_looks_like_challenge", return_value=False,
+        ))
+        stack.enter_context(patch.object(
+            hh_web_search, "sync_playwright", return_value=FakePlaywright(page),
+        ))
+        return hh_web_search.enrich_hh_vacancy(LEAD)
+
+
 def test_missing_session_is_reported_as_auth_required():
     with patch.object(hh_web_search, "_storage_state", return_value=None):
         result = hh_web_search.enrich_hh_vacancy(LEAD)
@@ -66,20 +81,12 @@ def test_missing_session_is_reported_as_auth_required():
 
 
 def test_http_404_without_closed_marker_is_not_classified_as_closed():
-    page = FakePage(404, "Страница не найдена")
-    with patch.object(hh_web_search, "_storage_state", return_value={"cookies": [{"name": "x", "value": "y"}]}), \\
-         patch.object(hh_web_search, "_looks_like_challenge", return_value=False), \\
-         patch.object(hh_web_search, "sync_playwright", return_value=FakePlaywright(page)):
-        result = hh_web_search.enrich_hh_vacancy(LEAD)
+    result = run_with_fake_page(FakePage(404, "Страница не найдена"))
     assert result["enrichment_error"] == "hh_page_http_404"
     assert not result.get("unavailable")
 
 
 def test_explicit_closed_marker_is_classified_as_unavailable():
-    page = FakePage(200, "Вакансия в архиве")
-    with patch.object(hh_web_search, "_storage_state", return_value={"cookies": [{"name": "x", "value": "y"}]}), \\
-         patch.object(hh_web_search, "_looks_like_challenge", return_value=False), \\
-         patch.object(hh_web_search, "sync_playwright", return_value=FakePlaywright(page)):
-        result = hh_web_search.enrich_hh_vacancy(LEAD)
+    result = run_with_fake_page(FakePage(200, "Вакансия в архиве"))
     assert result["unavailable"] is True
     assert result["enrichment_error"] == "vacancy_closed"
