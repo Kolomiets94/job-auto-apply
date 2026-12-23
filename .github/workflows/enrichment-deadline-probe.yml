@@ -1,0 +1,35 @@
+name: Offline enrichment deadline probe
+
+on:
+  push:
+    branches:
+      - test/run-enrichment-deadline-probe
+
+permissions:
+  contents: read
+
+jobs:
+  enrichment-deadline-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out test branch
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install project dependencies
+        run: pip install -r requirements.txt
+      - name: Run isolated offline probe
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/enrichment_deadline_probe.py | tee enrichment-probe-report.json
+      - name: Upload probe report
+        uses: actions/upload-artifact@v4
+        with:
+          name: enrichment-deadline-probe-report
+          path: enrichment-probe-report.json
+          if-no-files-found: error
+          retention-days: 7
