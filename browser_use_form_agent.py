@@ -79,11 +79,16 @@ def is_fillable_field(tag_name: str, attributes: dict[str, str]) -> bool:
 
 
 def _candidate_values(proposal: str) -> dict[str, str]:
-    email = (os.getenv("REMOTE_JOB_EMAIL") or os.getenv("SMTP_USER") or "").strip()
+    # Explicit profile settings take precedence; otherwise read labelled
+    # contact fields from the already-configured resume. Never infer a name
+    # from a GitHub account or guess a phone number.
+    from candidate_profile import load_candidate_profile
+
+    profile = load_candidate_profile()
     values = {
-        "name": os.getenv("REMOTE_JOB_NAME", "").strip(),
-        "email": email,
-        "phone": os.getenv("REMOTE_JOB_PHONE", "").strip(),
+        "name": profile.get("name", ""),
+        "email": profile.get("email", ""),
+        "phone": profile.get("phone", ""),
         "cover_letter": str(proposal or "").strip(),
         "github": "https://github.com/Kolomiets94",
         "location": os.getenv("REMOTE_JOB_LOCATION", "").strip(),
