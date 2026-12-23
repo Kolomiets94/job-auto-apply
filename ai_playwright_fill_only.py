@@ -48,6 +48,7 @@ def request_is_allowed(
     origin: str,
     is_navigation: bool,
     is_initial_navigation: bool = False,
+    allow_static_resources: bool = True,
 ) -> bool:
     """Pure policy: only the exact first document GET and same-origin static GETs pass."""
     if is_initial_navigation:
@@ -58,7 +59,8 @@ def request_is_allowed(
         and parts.netloc.lower() == origin_parts.netloc.lower()
     )
     return (
-        not is_navigation
+        allow_static_resources
+        and not is_navigation
         and same_origin
         and method.upper() == "GET"
         and resource_type in STATIC_RESOURCE_TYPES
@@ -84,6 +86,7 @@ def _field_metadata(field: Any) -> dict[str, Any]:
 def _install_network_guard(context: Any, page: Any, start_url: str) -> None:
     origin = start_url
     initial_navigation_seen = {"value": False}
+    network_state = {"static_resources_allowed": True}
 
     def guard(route: Any) -> None:
         request = route.request
@@ -102,6 +105,7 @@ def _install_network_guard(context: Any, page: Any, start_url: str) -> None:
             origin=origin,
             is_navigation=request.is_navigation_request(),
             is_initial_navigation=initial,
+            allow_static_resources=network_state["static_resources_allowed"],
         ):
             route.continue_()
         else:
@@ -116,6 +120,7 @@ def _install_network_guard(context: Any, page: Any, start_url: str) -> None:
           HTMLFormElement.prototype.requestSubmit = function() {};
         })();"""
     )
+    return network_state
 
 
 def apply_external_with_ai_fill_only(lead: dict[str, Any], proposal: str) -> dict[str, str]:
@@ -142,9 +147,10 @@ def apply_external_with_ai_fill_only(lead: dict[str, Any], proposal: str) -> dic
         with sync_playwright() as playwright:
             browser = launch_browser(playwright)
             context = browser.new_context(locale="ru-RU")
-            _install_network_guard(context, context.new_page(), url)
-            page = context.pages[0]
+            page = context.new_page()
+            network_state = _install_network_guard(context, page, url)
             page.goto(url, wait_until="domcontentloaded", timeout=45000)
+            network_state["static_resources_allowed"] = False
             if page.url != url:
                 return {"status": "NEEDS_CONFIRMATION", "reason": "external_redirect_blocked"}
 
