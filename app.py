@@ -701,3 +701,26 @@ def application_readiness():
         "freelancehunt_api_enabled": freelancehunt_configured,
         "database_configured": bool(os.getenv("DATABASE_URL", "").strip()),
     })
+
+
+@app.get("/run/scheduled/result/<task_id>")
+def scheduled_run_result(task_id):
+    """Return the persisted report for one draft run to its verified GitHub workflow."""
+    base = os.getenv(
+        "HUNTER_SCHEDULER_AUDIENCE_BASE",
+        "https://job-freelance-hunter.onrender.com",
+    ).strip().rstrip("/")
+    claims = _scheduler_claims(audience=base + "/run/scheduled/result")
+    if not claims:
+        return jsonify({"error": "unauthorized"}), 401
+    if not re.fullmatch(r"(?:\\d{4}-\\d{2}-\\d{2}T\\d{2}|manual:\\d+:\\d+)", task_id):
+        return jsonify({"error": "invalid_task_id"}), 400
+    try:
+        from queue_store import get_scheduled_run_result
+        result = get_scheduled_run_result(task_id)
+        if not result:
+            return jsonify({"task_id": task_id, "error": "run_result_not_found"}), 404
+        return jsonify(result)
+    except Exception:
+        app.logger.warning("Scheduled run result unavailable", exc_info=True)
+        return jsonify({"error": "scheduled_result_unavailable"}), 503
