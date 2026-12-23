@@ -34,6 +34,7 @@ NON_TARGET_TITLE_TERMS = (
     "преподавател", "teacher", "тренер", "solution architect", "архитектор",
     ".net developer", ".net-разработ", "java developer", "java-разработ",
     "backend developer", "back-end developer", "backend-разработ", "бэкенд-разработ",
+    "java разработчик", "бизнес-аналитик", "business analyst",
 )
 
 # Frameworks and specialties outside the candidate's demonstrated frontend stack.
