@@ -49,3 +49,21 @@ def test_ai_fill_only_engine_routes_without_auto_submission_approval(monkeypatch
         {"apply_url": "https://jobs.example.org/apply"}, "Cover letter"
     )
     assert result["reason"] == "ai_fields_filled_manual_review_required"
+
+
+
+def test_browser_use_engine_routes_to_fill_only_without_submit_approval(monkeypatch):
+    monkeypatch.setenv("EXTERNAL_APPLY_HOSTS", "jobs.example.org")
+    monkeypatch.setenv("EXTERNAL_BROWSER_ENGINE", "browser_use")
+    monkeypatch.setenv("BROWSER_USE_FILL_ENABLED", "1")
+    monkeypatch.delenv("AUTO_BROWSER_APPLY", raising=False)
+    monkeypatch.delenv("AUTO_APPLY_APPROVED", raising=False)
+
+    def fake_fill(lead, proposal):
+        return {"status": "NEEDS_CONFIRMATION", "reason": "browser_use_fields_filled_manual_review_required"}
+
+    monkeypatch.setattr("browser_use_form_agent.apply_external_with_browser_use", fake_fill)
+    result = external_form_apply.apply_external(
+        {"apply_url": "https://jobs.example.org/apply"}, "Cover letter"
+    )
+    assert result["reason"] == "browser_use_fields_filled_manual_review_required"
