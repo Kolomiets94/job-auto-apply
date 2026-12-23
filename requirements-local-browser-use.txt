@@ -1,0 +1,2 @@
+# Separate environment only; do not install into the app's pinned Browser Use 0.x environment.
+browser-use==1.0.12
