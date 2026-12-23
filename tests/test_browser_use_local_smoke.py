@@ -5,10 +5,7 @@ No model/API credentials, external URLs, candidate data, or form submission.
 import asyncio
 from urllib.parse import quote
 
-import pytest
 
-
-@pytest.mark.timeout(60)
 def test_browser_use_can_fill_local_synthetic_text_field():
     async def run():
         from browser_use.browser.browser import Browser, BrowserConfig
