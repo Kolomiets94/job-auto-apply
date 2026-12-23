@@ -4,8 +4,6 @@ This intentionally pins the pre-1.0 action-based engine. Browser Use 1.x execute
 model-authored Python in a persistent REPL, which is not an acceptable boundary
 for a fill-only application flow.
 """
-from __future__ import annotations
-
 import asyncio
 import os
 from dataclasses import dataclass
