@@ -32,6 +32,8 @@ def test_browser_use_can_fill_local_synthetic_text_field():
             await context.navigate_to(
                 "data:text/html;charset=utf-8," + quote(page_html)
             )
+            # Browser Use populates its selector map when state is collected.
+            await context.get_state()
             selector_map = await context.get_selector_map()
             field = next(
                 node for node in selector_map.values()
@@ -44,6 +46,10 @@ def test_browser_use_can_fill_local_synthetic_text_field():
             # Exercise the same Browser Use field-fill primitive as the adapter.
             await context._input_text_element_node(
                 field, "Synthetic Test Candidate"
+            )
+            page = await context.get_current_page()
+            assert await page.locator("#full-name").input_value() == (
+                "Synthetic Test Candidate"
             )
         finally:
             if context is not None:
