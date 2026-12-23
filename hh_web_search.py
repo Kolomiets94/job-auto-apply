@@ -82,3 +82,91 @@ def search_hh_web(category, query, remote_only=True, area=None):
         finally:
             browser.close()
 
+
+
+
+def enrich_hh_vacancy(lead):
+    """Read an HH vacancy through the same authenticated browser session as search.
+
+    An HTTP status alone is not proof that a vacancy is closed: HH may return
+    an access-denied or login page to non-browser clients. Only explicit
+    vacancy-closure text marks a lead unavailable.
+    """
+    from urllib.parse import urlsplit
+
+    url = str(lead.get("url") or "")
+    parts = urlsplit(url)
+    if (parts.scheme != "https" or parts.hostname not in ("hh.ru", "www.hh.ru")
+            or parts.username or parts.password or parts.port not in (None, 443)
+            or not re.fullmatch(r"/vacancy/\d+/?", parts.path)):
+        return {**lead, "enrichment_error": "unverified_source_url"}
+
+    state = _storage_state()
+    if not isinstance(state, dict) or not state.get("cookies"):
+        return {**lead, "enrichment_error": "hh_auth_required"}
+
+    from playwright.sync_api import sync_playwright
+    browser = None
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            context = browser.new_context(storage_state=state, locale="ru-RU")
+            page = context.new_page()
+            response = page.goto(url, wait_until="domcontentloaded", timeout=45000)
+
+            final = urlsplit(page.url)
+            if final.hostname not in ("hh.ru", "www.hh.ru"):
+                return {**lead, "enrichment_error": "hh_untrusted_redirect"}
+            if _looks_like_challenge(page):
+                return {**lead, "enrichment_error": "hh_security_challenge"}
+            if "/account/login" in page.url:
+                return {**lead, "enrichment_error": "hh_auth_required"}
+
+            body = page.locator("body").inner_text(timeout=10000) or ""
+            if re.search(
+                r"вакансия (?:закрыта|в архиве|не найдена|не существует)|"
+                r"вакансия больше не актуальна|vacancy (?:is )?(?:closed|archived|not found)",
+                body, re.I,
+            ):
+                return {**lead, "unavailable": True, "enrichment_error": "vacancy_closed"}
+
+            status = response.status if response is not None else None
+            if status in (401, 403):
+                return {**lead, "enrichment_error": "hh_auth_required"}
+            if status == 404:
+                return {**lead, "enrichment_error": "hh_page_http_404"}
+            if status is not None and status >= 500:
+                return {**lead, "enrichment_error": "hh_source_http_" + str(status)}
+
+            description = ""
+            for selector in (
+                '[data-qa="vacancy-description"]',
+                '[data-qa="vacancy-description__text"]',
+                '.vacancy-description',
+            ):
+                node = page.locator(selector).first
+                try:
+                    if node.count() and node.is_visible(timeout=1000):
+                        description = node.inner_text(timeout=5000).strip()
+                        if description:
+                            break
+                except Exception:
+                    continue
+
+            if not description:
+                return {**lead, "enrichment_error": "hh_description_not_found"}
+            return {
+                **lead,
+                "description": re.sub(r"\s+", " ", description)[:20000],
+                "enriched": True,
+                "enrichment_method": "hh_authenticated_browser",
+            }
+    except Exception as exc:
+        # Keep cookies, page content, and potentially sensitive URLs out of logs.
+        return {**lead, "enrichment_error": "hh_browser_" + type(exc).__name__.lower()}
+    finally:
+        if browser is not None:
+            try:
+                browser.close()
+            except Exception:
+                pass

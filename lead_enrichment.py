@@ -51,6 +51,9 @@ def enrich_lead(lead):
         return lead
     source = str(lead.get('source') or '').lower()
     url = str(lead.get('url') or '')
+    if source == 'hh':
+        from hh_web_search import enrich_hh_vacancy
+        return enrich_hh_vacancy(lead)
     try:
         for _ in range(3):
             parts = urlsplit(url)
