@@ -36,6 +36,13 @@ def apply_external(lead, proposal):
     if not all((name, email, phone)):
         return {"status": "NEEDS_HUMAN", "reason": "external_identity_missing", "apply_url": url}
 
+    engine = os.getenv("EXTERNAL_BROWSER_ENGINE", "playwright").strip().lower()
+    if engine == "browser_use":
+        from browser_use_form_agent import apply_external_with_browser_use
+        return apply_external_with_browser_use(lead, proposal)
+    if engine != "playwright":
+        return {"status": "NEEDS_CONFIRMATION", "reason": "unsupported_external_browser_engine"}
+
     with sync_playwright() as playwright:
         browser = None
         try:
@@ -131,4 +138,3 @@ def apply_external(lead, proposal):
         finally:
             if browser is not None:
                 browser.close()
-
