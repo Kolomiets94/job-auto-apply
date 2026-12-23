@@ -81,7 +81,7 @@ def _field_metadata(field: Any) -> dict[str, Any]:
     return data
 
 
-def _install_network_guard(page: Any, start_url: str) -> None:
+def _install_network_guard(context: Any, page: Any, start_url: str) -> None:
     origin = start_url
     initial_navigation_seen = {"value": False}
 
@@ -107,8 +107,8 @@ def _install_network_guard(page: Any, start_url: str) -> None:
         else:
             route.abort()
 
-    page.route("**/*", guard)
-    page.add_init_script(
+    context.route("**/*", guard)
+    context.add_init_script(
         """(() => {
           const block = event => { event.preventDefault(); event.stopImmediatePropagation(); };
           document.addEventListener("submit", block, true);
@@ -141,8 +141,9 @@ def apply_external_with_ai_fill_only(lead: dict[str, Any], proposal: str) -> dic
     try:
         with sync_playwright() as playwright:
             browser = launch_browser(playwright)
-            page = browser.new_page(locale="ru-RU")
-            _install_network_guard(page, url)
+            context = browser.new_context(locale="ru-RU")
+            _install_network_guard(context, context.new_page(), url)
+            page = context.pages[0]
             page.goto(url, wait_until="domcontentloaded", timeout=45000)
             if page.url != url:
                 return {"status": "NEEDS_CONFIRMATION", "reason": "external_redirect_blocked"}
