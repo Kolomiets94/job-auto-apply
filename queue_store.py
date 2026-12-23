@@ -396,3 +396,68 @@ def due_outreach_followups(limit=100):
           WHERE status='CONTACTED' AND follow_up_at IS NOT NULL AND follow_up_at<=?
           ORDER BY follow_up_at ASC LIMIT ?""", (now, limit)).fetchall()
     return [dict(row) for row in rows]
+
+
+def save_scheduled_run_result(task_id, report):
+    """Persist a privacy-filtered, read-only summary for one completed draft run."""
+    if not task_id or len(str(task_id)) > 200 or not isinstance(report, dict):
+        raise ValueError("invalid scheduled run result")
+    stats = report.get("stats") if isinstance(report.get("stats"), dict) else {}
+    stat_keys = (
+        "freelance_found", "freelance_ranked", "freelance_held_back",
+        "frontend_found", "layout_found", "qa_found", "source_counts",
+        "eligibility_diagnostics", "job_source_diagnostics",
+        "freelance_source_diagnostics", "found", "raw_found", "fresh_unique",
+        "unique_checked", "fresh_found", "backlog_rechecked",
+        "descriptions_enriched", "unavailable_skipped", "ranked",
+        "jobs_ranked", "primary_ranked", "submitted", "drafted",
+        "shortlisted", "needs_confirmation", "skipped", "failed",
+        "needs_human", "salary_manual_review",
+    )
+    safe_stats = {key: stats[key] for key in stat_keys if key in stats}
+    safe_report = {
+        "task_id": str(task_id),
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "stats": safe_stats,
+        "shortlist": report.get("shortlist", [])[:200] if isinstance(report.get("shortlist"), list) else [],
+        "review_items": report.get("review_items", [])[:200] if isinstance(report.get("review_items"), list) else [],
+        "results": report.get("results", [])[:200] if isinstance(report.get("results"), list) else [],
+    }
+    encoded = json.dumps(safe_report, ensure_ascii=False, separators=(",", ":"))
+    with _db() as connection:
+        connection.execute("""CREATE TABLE IF NOT EXISTS hunter_run_results (
+            task_id TEXT PRIMARY KEY,
+            created_at TEXT NOT NULL,
+            payload TEXT NOT NULL
+        )""")
+        connection.execute(
+            """INSERT INTO hunter_run_results(task_id,created_at,payload)
+               VALUES(?,?,?)
+               ON CONFLICT(task_id) DO UPDATE SET
+                 created_at=excluded.created_at,payload=excluded.payload""",
+            (str(task_id), safe_report["created_at"], encoded),
+        )
+    return safe_report
+
+
+def get_scheduled_run_result(task_id):
+    """Return one previously persisted run report; never starts a new collection."""
+    if not task_id or len(str(task_id)) > 200:
+        raise ValueError("invalid scheduled task id")
+    with _db() as connection:
+        connection.execute("""CREATE TABLE IF NOT EXISTS hunter_run_results (
+            task_id TEXT PRIMARY KEY,
+            created_at TEXT NOT NULL,
+            payload TEXT NOT NULL
+        )""")
+        row = connection.execute(
+            "SELECT payload FROM hunter_run_results WHERE task_id=?",
+            (str(task_id),),
+        ).fetchone()
+    if not row:
+        return None
+    try:
+        value = json.loads(row[0])
+    except (TypeError, ValueError):
+        return None
+    return value if isinstance(value, dict) else None
