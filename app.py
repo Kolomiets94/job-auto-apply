@@ -35,6 +35,9 @@ def _complete_one_time_telegram_setup():
                 % (bool(token), len(secret) >= 32),
                 flush=True,
             )
+            # Missing optional credentials are terminal for this process.
+            # Render health checks repeatedly hit "/", so avoid log spam.
+            _telegram_setup_done = True
             return None
         try:
             import requests
@@ -629,7 +632,16 @@ def _load_persisted_hh_session():
 
 
 def _hh_session_state_available():
-    return _load_persisted_hh_session() is not None
+    # Match the exact resolver used by the collectors: encrypted DB state first,
+    # then the Render HH_STORAGE_STATE_JSON bootstrap value.
+    try:
+        from browser_apply import _storage_state
+        state = _storage_state()
+        return isinstance(state, dict) and bool(state.get("cookies"))
+    except Exception as exc:
+        print("[hh-readonly-diagnostic] session resolver failed",
+              type(exc).__name__, flush=True)
+        return False
 
 
 def _start_hh_readonly_diagnostic():
@@ -641,11 +653,12 @@ def _start_hh_readonly_diagnostic():
     def run_diagnostic():
         try:
             from hh_diagnostics import diagnose
-            persisted_state = _load_persisted_hh_session()
-            if persisted_state is None:
-                print("[hh-readonly-diagnostic] skipped: encrypted session unavailable", flush=True)
+            from browser_apply import _storage_state
+            session_state = _storage_state()
+            if not isinstance(session_state, dict) or not session_state.get("cookies"):
+                print("[hh-readonly-diagnostic] skipped: session state missing or invalid", flush=True)
                 return
-            result = diagnose(storage_state=persisted_state)
+            result = diagnose(storage_state=session_state)
             safe_result = {
                 key: result.get(key)
                 for key in ("api", "api_http_status", "session", "web_search")
@@ -698,3 +711,26 @@ def application_readiness():
         "freelancehunt_api_enabled": freelancehunt_configured,
         "database_configured": bool(os.getenv("DATABASE_URL", "").strip()),
     })
+
+
+@app.get("/run/scheduled/result/<task_id>")
+def scheduled_run_result(task_id):
+    """Return the persisted report for one draft run to its verified GitHub workflow."""
+    base = os.getenv(
+        "HUNTER_SCHEDULER_AUDIENCE_BASE",
+        "https://job-freelance-hunter.onrender.com",
+    ).strip().rstrip("/")
+    claims = _scheduler_claims(audience=base + "/run/scheduled/result")
+    if not claims:
+        return jsonify({"error": "unauthorized"}), 401
+    if not re.fullmatch(r"(?:\d{4}-\d{2}-\d{2}T\d{2}|manual:\d+:\d+)", task_id):
+        return jsonify({"error": "invalid_task_id"}), 400
+    try:
+        from queue_store import get_scheduled_run_result
+        result = get_scheduled_run_result(task_id)
+        if not result:
+            return jsonify({"task_id": task_id, "error": "run_result_not_found"}), 404
+        return jsonify(result)
+    except Exception:
+        app.logger.warning("Scheduled run result unavailable", exc_info=True)
+        return jsonify({"error": "scheduled_result_unavailable"}), 503

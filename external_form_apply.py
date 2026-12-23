@@ -26,6 +26,14 @@ def apply_external(lead, proposal):
     url = str(lead.get("apply_url") or lead.get("url") or "")
     if not allowed_host(url):
         return {"status": "NEEDS_CONFIRMATION", "reason": "external_host_not_allowlisted", "apply_url": url}
+    engine = os.getenv("EXTERNAL_BROWSER_ENGINE", "playwright").strip().lower()
+    if engine == "ai_fill_only":
+        from ai_playwright_fill_only import apply_external_with_ai_fill_only
+        return apply_external_with_ai_fill_only(lead, proposal)
+    if engine == "browser_use":
+        from browser_use_form_agent import apply_external_with_browser_use
+        return apply_external_with_browser_use(lead, proposal)
+
     if os.getenv("AUTO_BROWSER_APPLY") != "1":
         return {"status": "SHORTLISTED", "reason": "browser_apply_disabled"}
     if not live_applications_approved():
@@ -36,10 +44,6 @@ def apply_external(lead, proposal):
     if not all((name, email, phone)):
         return {"status": "NEEDS_HUMAN", "reason": "external_identity_missing", "apply_url": url}
 
-    engine = os.getenv("EXTERNAL_BROWSER_ENGINE", "playwright").strip().lower()
-    if engine == "browser_use":
-        from browser_use_form_agent import apply_external_with_browser_use
-        return apply_external_with_browser_use(lead, proposal)
     if engine != "playwright":
         return {"status": "NEEDS_CONFIRMATION", "reason": "unsupported_external_browser_engine"}
 

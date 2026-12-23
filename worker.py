@@ -3,7 +3,7 @@
 import os
 import traceback
 from pathlib import Path
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, as_completed, wait
 from job_sources import JOB_COLLECTORS
 
 from main import QUERIES, HHAccessUnavailable, hh_search, hh_search_hybrid, remoteok
@@ -68,6 +68,8 @@ def load_resume_text():
 
 COLLECTION_ERRORS = []
 COLLECTION_RAW_COUNT = 0
+COLLECTION_SOURCE_COUNTS = {}
+COLLECTION_SOURCE_ATTEMPTED = set()
 
 
 def _lead_key(lead):
@@ -117,7 +119,9 @@ def collect_freelance_all():
         ("freelancer_com", collect_freelancer_com),
     ):
         try:
+            COLLECTION_SOURCE_ATTEMPTED.add(source)
             collected = collector()
+            COLLECTION_SOURCE_COUNTS[source] = COLLECTION_SOURCE_COUNTS.get(source, 0) + len(collected)
             leads.extend(collected)
             print(f"[collector] {source}: {len(collected)} leads", flush=True)
         except Exception as exc:
@@ -131,11 +135,15 @@ def collect_all():
     global COLLECTION_RAW_COUNT
     COLLECTION_ERRORS.clear()
     COLLECTION_RAW_COUNT = 0
+    COLLECTION_SOURCE_COUNTS.clear()
+    COLLECTION_SOURCE_ATTEMPTED.clear()
     leads = []
     hh_available = True
     for tag, query in QUERIES:
         try:
+            COLLECTION_SOURCE_ATTEMPTED.add("hh")
             matches = hh_search(tag, query)
+            COLLECTION_SOURCE_COUNTS["hh"] = COLLECTION_SOURCE_COUNTS.get("hh", 0) + len(matches)
             print(f"[collector] hh {tag} / {query}: {len(matches)} leads", flush=True)
             leads += matches
         except Exception as exc:
@@ -149,7 +157,9 @@ def collect_all():
     # Also collect HH hybrid vacancies in Yekaterinburg; the ranker rejects hybrid roles elsewhere.
     for tag, query in (QUERIES if hh_available else []):
         try:
+            COLLECTION_SOURCE_ATTEMPTED.add("hh_hybrid")
             matches = hh_search_hybrid(tag, query)
+            COLLECTION_SOURCE_COUNTS["hh_hybrid"] = COLLECTION_SOURCE_COUNTS.get("hh_hybrid", 0) + len(matches)
             print(f"[collector] hh hybrid {tag} / {query}: {len(matches)} leads", flush=True)
             leads += matches
         except Exception as exc:
@@ -158,17 +168,22 @@ def collect_all():
                 break
 
     try:
-        leads += remoteok()
+        COLLECTION_SOURCE_ATTEMPTED.add("remoteok")
+        remoteok_leads = remoteok()
+        COLLECTION_SOURCE_COUNTS["remoteok"] = len(remoteok_leads)
+        leads += remoteok_leads
     except Exception as exc:
         record_collection_error("remoteok", exc)
 
     # Independent employment sources run concurrently with bounded request timeouts.
     with ThreadPoolExecutor(max_workers=4) as pool:
         futures = {pool.submit(collector): source for source, collector in JOB_COLLECTORS}
+        COLLECTION_SOURCE_ATTEMPTED.update(futures.values())
         for future in as_completed(futures):
             source = futures[future]
             try:
                 collected = future.result()
+                COLLECTION_SOURCE_COUNTS[source] = len(collected)
                 leads.extend(collected)
                 print(f"[collector] {source}: {len(collected)} leads", flush=True)
             except Exception as exc:
@@ -256,33 +271,63 @@ def deliver_notifications(notifications):
     ]
 
 
-def _enrich_with_progress(leads, enrich_lead, stage="jobs", max_workers=3):
-    """Enrich a batch concurrently while logging bounded, privacy-safe progress."""
+def _enrich_with_progress(
+    leads, enrich_lead, stage="jobs", max_workers=3, deadline_seconds=110
+):
+    """Enrich concurrently, but never let a stalled source block the whole run."""
     total = len(leads)
     if not total:
         print(f"[enrichment] {stage}: no candidates", flush=True)
         return []
 
     print(
-        f"[enrichment] {stage}: starting candidates={total} workers={max_workers}",
+        f"[enrichment] {stage}: starting candidates={total} workers={max_workers} "
+        f"deadline_seconds={deadline_seconds}",
         flush=True,
     )
-    results = [None] * total
+    # Keep every original lead as a safe fallback. A timed-out enrichment must
+    # not discard a vacancy or replace its known metadata with an empty result.
+    results = [
+        {**lead, "enrichment_error": "enrichment_deadline_exceeded"}
+        for lead in leads
+    ]
     completed = 0
-    with ThreadPoolExecutor(max_workers=max_workers) as pool:
-        futures = {
-            pool.submit(enrich_lead, lead): index
-            for index, lead in enumerate(leads)
-        }
-        for future in as_completed(futures):
-            results[futures[future]] = future.result()
+    pool = ThreadPoolExecutor(max_workers=max_workers)
+    futures = {
+        pool.submit(enrich_lead, lead): index
+        for index, lead in enumerate(leads)
+    }
+    try:
+        done, pending = wait(futures, timeout=max(0, deadline_seconds))
+        for future in done:
+            index = futures[future]
+            try:
+                enriched = future.result()
+                results[index] = enriched if isinstance(enriched, dict) else leads[index]
+            except Exception:
+                results[index] = {
+                    **leads[index], "enrichment_error": "enrichment_failed"
+                }
             completed += 1
             if completed % 10 == 0 or completed == total:
                 print(
                     f"[enrichment] {stage}: progress={completed}/{total}",
                     flush=True,
                 )
-    print(f"[enrichment] {stage}: complete={total}", flush=True)
+        for future in pending:
+            future.cancel()
+        if pending:
+            print(
+                f"[enrichment] {stage}: deadline_reached "
+                f"completed={completed}/{total} pending={len(pending)}",
+                flush=True,
+            )
+        else:
+            print(f"[enrichment] {stage}: complete={total}", flush=True)
+    finally:
+        # Do not use the executor context manager here: its implicit
+        # shutdown(wait=True) would reintroduce the unbounded wait.
+        pool.shutdown(wait=False, cancel_futures=True)
     return results
 
 def _application_limit(name):
@@ -381,6 +426,54 @@ def build_job_source_diagnostics(candidates, enriched, assessed):
 
 
 
+def build_source_collection_diagnostics(expected_sources=None):
+    """Distinguish empty feeds, failed collectors and sources not attempted."""
+    from collections import defaultdict
+
+    if expected_sources is None:
+        expected_sources = {
+            "hh", "hh_hybrid", "remoteok",
+            *(name for name, _collector in JOB_COLLECTORS),
+            "freelance", "freelancehunt", "weblancer", "freelancer_com",
+        }
+    errors_by_source = defaultdict(list)
+    for error in COLLECTION_ERRORS:
+        raw_source = str(error.get("source") or "unknown")
+        if raw_source.startswith("hh-hybrid:"):
+            source = "hh_hybrid"
+        elif raw_source.startswith("hh:"):
+            source = "hh"
+        else:
+            source = raw_source.split(":", 1)[0]
+        errors_by_source[source].append(str(error.get("reason") or "unknown"))
+
+    diagnostics = {}
+    for source in sorted(set(expected_sources) | set(COLLECTION_SOURCE_ATTEMPTED)
+                         | set(COLLECTION_SOURCE_COUNTS) | set(errors_by_source)):
+        count = int(COLLECTION_SOURCE_COUNTS.get(source, 0) or 0)
+        errors = errors_by_source.get(source, [])
+        # A recorded collector error is itself evidence that the source was attempted,
+        # even when the collector failed before returning a result.
+        attempted = source in COLLECTION_SOURCE_ATTEMPTED or bool(errors)
+        if not attempted:
+            status = "not_attempted"
+        elif errors and count:
+            status = "partial_error"
+        elif errors:
+            status = "failed"
+        elif count:
+            status = "collected"
+        else:
+            status = "empty"
+        diagnostics[source] = {
+            "status": status,
+            "collected_count": count,
+            "error_count": len(errors),
+            "error_reasons": errors[:5],
+        }
+    return diagnostics
+
+
 def build_rejection_reason_summary(eligibility, limit=6):
     """Aggregate first-fired ranker rejection reasons for the concise Telegram report."""
     from collections import Counter
@@ -434,11 +527,46 @@ def build_rejection_reason_summary(eligibility, limit=6):
             break
     return result
 
+def _public_run_vacancy(lead):
+    """Keep public vacancy metadata only; exclude resume and application text."""
+    allowed = (
+        "title", "company", "employer", "source", "url", "location",
+        "salary", "budget", "experience", "work_mode", "profit_score",
+        "eligible", "manual_review_required", "manual_review_reason",
+        "rank_reason", "salary_review_required", "category",
+    )
+    result = {}
+    for key in allowed:
+        value = lead.get(key)
+        if value is None:
+            continue
+        if isinstance(value, (bool, int, float)):
+            result[key] = value
+        elif isinstance(value, str):
+            result[key] = value[:500]
+        elif key in ("salary", "budget"):
+            result[key] = str(value)[:160]
+    url = result.get("url")
+    if url:
+        from urllib.parse import urlsplit, urlunsplit
+        try:
+            parts = urlsplit(str(url))
+            if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password:
+                result.pop("url", None)
+            else:
+                result["url"] = urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+        except ValueError:
+            result.pop("url", None)
+    return result
+
 def run(force_dry_run=False):
     from aggregator_origin import reset_origin_diagnostics, origin_diagnostics
     from entry_level import is_placement
     global COLLECTION_RAW_COUNT
     COLLECTION_RAW_COUNT = 0
+    COLLECTION_ERRORS.clear()
+    COLLECTION_SOURCE_COUNTS.clear()
+    COLLECTION_SOURCE_ATTEMPTED.clear()
     reset_origin_diagnostics()
     try:
         started = _suppress_telegram_message("Job Auto Apply: поиск вакансий и заказов запущен.")
@@ -549,6 +677,8 @@ def run(force_dry_run=False):
     )
     print(f"[job_source_diagnostics] {job_source_diagnostics}", flush=True)
     print(f"[freelance_source_diagnostics] {freelance_source_diagnostics}", flush=True)
+    source_collection_diagnostics = build_source_collection_diagnostics()
+    print(f"[source_collection_diagnostics] {source_collection_diagnostics}", flush=True)
 
     daily_limits = {
         "jobs_submitted": _application_limit("DAILY_JOB_LIMIT"),
@@ -591,6 +721,7 @@ def run(force_dry_run=False):
         "job_source_diagnostics": job_source_diagnostics,
         "freelance_source_diagnostics": freelance_source_diagnostics,
         "collection_errors": list(COLLECTION_ERRORS),
+        "source_collection_diagnostics": source_collection_diagnostics,
         "resume_configured": bool(load_resume_text()),
         "found": len(leads),
         "raw_found": COLLECTION_RAW_COUNT or len(fresh),
@@ -1202,8 +1333,16 @@ def run(force_dry_run=False):
             }
 
     print(f"[telegram] summary delivery: {summary_delivery}", flush=True)
+    review_items = []
+    for lead in job_leads:
+        assessed = rank_lead(lead)
+        if assessed.get("manual_review_required") or assessed.get("salary_review_required"):
+            review_items.append(_public_run_vacancy(assessed))
+
     return {
         "stats": stats,
+        "shortlist": [_public_run_vacancy(lead) for lead in ranked],
+        "review_items": review_items[:200],
         "results": results,
         "notifications": notifications,
         "notification_deliveries": deliveries,

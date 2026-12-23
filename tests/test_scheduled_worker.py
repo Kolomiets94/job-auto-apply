@@ -26,6 +26,9 @@ def test_supervised_worker_completes_persisted_task_only_after_telegram_delivery
     assert scheduled_worker.process_one("test-worker", run) is True
     assert calls == ["ran"]
     assert scheduled_tasks.scheduled_task_status("worker-run")["status"] == "completed"
+    saved = queue_store.get_scheduled_run_result("worker-run")
+    assert saved is not None
+    assert saved["task_id"] == "worker-run"
 
 
 def test_supervised_worker_retries_when_telegram_delivery_is_not_confirmed(monkeypatch, tmp_path):

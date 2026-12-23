@@ -6,7 +6,7 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -14,10 +14,14 @@ jobs:
           python-version: "3.12"
       - name: Install dependencies
         run: pip install -r requirements.txt
+      - name: Install Chromium for Browser Use smoke test
+        run: playwright install --with-deps chromium
       - name: Collect tests
         run: pytest --collect-only -q
       - name: Run tests
         run: pytest -q
+      - name: Run Browser Use local Chromium fill smoke test
+        run: pytest -q tests/test_browser_use_local_smoke.py
 
   browseract-tests:
     runs-on: ubuntu-latest
