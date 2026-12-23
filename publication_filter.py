@@ -8,9 +8,9 @@ LOCAL_TZ = ZoneInfo("Asia/Yekaterinburg")
 
 
 def is_new_publication(lead):
-    cutoff = os.getenv("MIN_PUBLICATION_DATE", "").strip()
-    if not cutoff:
-        return True
+    # Missing configuration must not silently admit historical vacancies.
+    # An explicit YYYY-MM-DD override remains available for controlled backfills.
+    cutoff = os.getenv("MIN_PUBLICATION_DATE", "today").strip() or "today"
     if cutoff.lower() == "today":
         threshold = datetime.now(LOCAL_TZ).date()
     else:

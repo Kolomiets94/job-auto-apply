@@ -21,7 +21,7 @@ jobs:
     env:
       STAGING_URL: https://job-auto-apply-cloud-test.onrender.com
     steps:
-      - name: Trigger and verify a draft-only staging run
+      - name: Trigger, verify and print the saved draft-only report
         shell: bash
         run: |
           set -euo pipefail
@@ -38,9 +38,11 @@ jobs:
 
           TRIGGER_TOKEN=$(get_oidc_token "${STAGING_URL}/run/scheduled")
           STATUS_TOKEN=$(get_oidc_token "${STAGING_URL}/run/scheduled/status")
-          test -n "$TRIGGER_TOKEN" && test -n "$STATUS_TOKEN"
+          RESULT_TOKEN=$(get_oidc_token "${STAGING_URL}/run/scheduled/result")
+          test -n "$TRIGGER_TOKEN" && test -n "$STATUS_TOKEN" && test -n "$RESULT_TOKEN"
           echo "::add-mask::$TRIGGER_TOKEN"
           echo "::add-mask::$STATUS_TOKEN"
+          echo "::add-mask::$RESULT_TOKEN"
 
           RESPONSE=$(curl --fail-with-body --silent --show-error --retry 4 --retry-delay 10 \
             --max-time 240 -X POST -H "Authorization: Bearer $TRIGGER_TOKEN" \
@@ -49,6 +51,7 @@ jobs:
           TASK_ID=$(printf '%s' "$RESPONSE" | python -c 'import json,sys; print(json.load(sys.stdin)["task_id"])')
           test -n "$TASK_ID"
           STATUS_URL="${STAGING_URL}/run/scheduled/status/$TASK_ID"
+          REPORT_URL="${STAGING_URL}/run/scheduled/result/$TASK_ID"
 
           for attempt in $(seq 1 24); do
             # Repeated idempotent triggers wake a free Render instance after spin-down.
@@ -61,6 +64,21 @@ jobs:
             echo "Staging task status $attempt: $STATE"
             case "$STATE" in
               completed)
+                REPORT=$(curl --fail-with-body --silent --show-error --max-time 60 \
+                  -H "Authorization: Bearer $RESULT_TOKEN" "$REPORT_URL")
+                echo "$REPORT" | python -c '
+          import json,sys
+          report=json.load(sys.stdin)
+          print("Saved draft-only report:")
+          print(json.dumps({
+            "task_id": report.get("task_id"),
+            "created_at": report.get("created_at"),
+            "stats": report.get("stats", {}),
+            "shortlist": (report.get("shortlist") or [])[:30],
+            "review_items": (report.get("review_items") or [])[:30],
+            "results": report.get("results", []),
+          }, ensure_ascii=False, indent=2))
+          '
                 echo "Draft-only staging run completed. No Telegram summary or applications were sent."
                 exit 0
                 ;;
