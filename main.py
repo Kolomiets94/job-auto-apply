@@ -261,35 +261,64 @@ def _hh_search(tag, q, work_format, area=None, max_pages=6):
     } for v in items if ok(v)]
 
 
+def _hh_web_or_rss_fallback(tag, query, area=None, remote_only=True):
+    """Prefer the saved authenticated browser session, then supplement with public RSS."""
+    browser_results = []
+    try:
+        from hh_web_search import search_hh_web
+        browser_results = search_hh_web(
+            tag, query, remote_only=remote_only, area=area
+        )
+        print(f"[hh] authenticated web fallback {tag}: {len(browser_results)} leads", flush=True)
+    except Exception as exc:
+        # Never log cookies, page contents, or exception messages that may contain URLs.
+        print("[hh] authenticated web fallback unavailable", type(exc).__name__, flush=True)
+
+    try:
+        rss_results = hh_rss_search(tag, query, area=area, remote_only=remote_only)
+    except Exception as exc:
+        print("[hh] public RSS fallback unavailable", type(exc).__name__, flush=True)
+        rss_results = []
+
+    seen = set()
+    combined = []
+    for lead in browser_results + rss_results:
+        url = str(lead.get("url") or "")
+        if url and url not in seen:
+            seen.add(url)
+            combined.append(lead)
+    return combined
+
+
 def hh_search(tag, q):
-    """Search HH remote vacancies; use public RSS if anonymous API access is blocked."""
+    """Search Russia-wide remote HH vacancies, preferring the saved authenticated session on API 403."""
     global _HH_API_DISABLED
     if _HH_API_DISABLED:
-        return hh_rss_search(tag, q, remote_only=True)
+        return _hh_web_or_rss_fallback(tag, q, remote_only=True)
     try:
         return _hh_search(tag, q, work_format="REMOTE")
     except HHAccessUnavailable as exc:
         if "HTTP 401" not in str(exc) and "HTTP 403" not in str(exc):
             raise
         _HH_API_DISABLED = True
-        print("[hh] anonymous vacancy API unavailable; falling back to public Russia-only RSS", flush=True)
-        return hh_rss_search(tag, q, remote_only=True)
+        print("[hh] anonymous vacancy API unavailable; trying saved browser session and Russia-only RSS", flush=True)
+        return _hh_web_or_rss_fallback(tag, q, remote_only=True)
 
 
 def hh_search_hybrid(tag, q):
-    """Search hybrid vacancies only in Yekaterinburg; RSS candidates are rechecked on-page."""
+    """Search hybrid vacancies only in Yekaterinburg; never broaden the region."""
     global _HH_API_DISABLED
     area_id = hh_yekaterinburg_area_id()
     if _HH_API_DISABLED:
-        return hh_rss_search(tag, q, area=area_id, remote_only=False)
+        return _hh_web_or_rss_fallback(tag, q, area=area_id, remote_only=False)
     try:
         return _hh_search(tag, q, work_format="HYBRID", area=area_id, max_pages=2)
     except HHAccessUnavailable as exc:
         if "HTTP 401" not in str(exc) and "HTTP 403" not in str(exc):
             raise
         _HH_API_DISABLED = True
-        print("[hh] anonymous vacancy API unavailable; falling back to Yekaterinburg RSS", flush=True)
-        return hh_rss_search(tag, q, area=area_id, remote_only=False)
+        print("[hh] anonymous vacancy API unavailable; trying saved browser session and Yekaterinburg RSS", flush=True)
+        return _hh_web_or_rss_fallback(tag, q, area=area_id, remote_only=False)
 
 
 def remoteok():
