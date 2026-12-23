@@ -18,6 +18,8 @@ jobs:
         run: pytest --collect-only -q
       - name: Run tests
         run: pytest -q
+      - name: Run Browser Use local Chromium fill smoke test
+        run: pytest -q tests/test_browser_use_local_smoke.py
 
   browseract-tests:
     runs-on: ubuntu-latest
