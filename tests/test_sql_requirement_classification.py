@@ -44,6 +44,8 @@ def test_sql_in_unrelated_job_descriptions_does_not_create_frontend_review_items
         "Требуется «Data Engineer / Python Developer»",
         "Требуется «Solution архитектор»",
         "Требуется «Java разработчик»",
+        "Старший бизнес-аналитик",
+
     )
     for title in unrelated_titles:
         result = rank_lead({
