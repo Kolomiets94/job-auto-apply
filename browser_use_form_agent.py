@@ -65,8 +65,10 @@ async def _run_agent(url: str, lead: dict[str, Any], proposal: str) -> BrowserFo
     task = (
         "Open the exact URL below and complete the ordinary job application form. "
         "Do not navigate to another domain. Match fields only to the supplied "
-        "candidate values. Use the supplied sensitive values for name, email, "
-        "phone and cover letter only when the corresponding field is clear. "
+        "candidate values. For matching fields, use type_secret('candidate_name'), "
+        "type_secret('candidate_email'), type_secret('candidate_phone'), and "
+        "type_secret('candidate_cover_letter') so private values are inserted "
+        "without being echoed in normal model text. "
         "Public profile URL: https://github.com/Kolomiets94. "
         "Location: Yekaterinburg, Russia. "
         "If a required question, choice, or upload cannot be answered from the "
