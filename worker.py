@@ -452,7 +452,9 @@ def build_source_collection_diagnostics(expected_sources=None):
                          | set(COLLECTION_SOURCE_COUNTS) | set(errors_by_source)):
         count = int(COLLECTION_SOURCE_COUNTS.get(source, 0) or 0)
         errors = errors_by_source.get(source, [])
-        attempted = source in COLLECTION_SOURCE_ATTEMPTED
+        # A recorded collector error is itself evidence that the source was attempted,
+        # even when the collector failed before returning a result.
+        attempted = source in COLLECTION_SOURCE_ATTEMPTED or bool(errors)
         if not attempted:
             status = "not_attempted"
         elif errors and count:
