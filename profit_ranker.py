@@ -30,6 +30,10 @@ TARGET_TITLE_TERMS = (
 NON_TARGET_TITLE_TERMS = (
     "architect", "assessor", "annotator", "trainer", "evaluator",
     "data scientist", "data engineer", "product manager", "project manager",
+    "golang", "go developer", "go-разработ", "системный аналитик", "system analyst",
+    "преподавател", "teacher", "тренер", "solution architect", "архитектор",
+    ".net developer", ".net-разработ", "java developer", "java-разработ",
+    "backend developer", "back-end developer", "backend-разработ", "бэкенд-разработ",
 )
 
 # Frameworks and specialties outside the candidate's demonstrated frontend stack.
@@ -364,42 +368,6 @@ def rank_lead(lead: Dict[str, Any]) -> Dict[str, Any]:
            and any(marker in part for marker in ("required", "requirements", "must have", "mandatory", "обязательно", "требуется", "требования"))
            for part in required_parts):
         return {**lead, "profit_score": 0, "eligible": False, "rank_reason": "mandatory unsupported stack"}
-    # SQL is not in the confirmed candidate stack. Only an explicitly mandatory
-    # SQL requirement is a hard blocker; ambiguous mentions go to human review.
-    sql_parts = re.split(r"[\n.!?;]", text)
-    optional_sql = (
-        "optional", "nice to have", "nice-to-have", "not required",
-        "not mandatory", "preferred", "would be a plus", "is a plus",
-        "are a plus", "an advantage", "advantageous", "good to have",
-        "beneficial", "desirable", "a bonus", "bonus point",
-        "не требуется", "необязател", "будет плюсом", "как плюс",
-        "плюсом", "преимуществ", "желательно", "желателен",
-        "приветствуется",
-    )
-    sql_mentions = [part for part in sql_parts
-                    if re.search(r"\b(?:sql|mysql|postgresql)\b", part)]
-    mandatory_sql = any(
-        not any(marker in part for marker in optional_sql)
-        and re.search(
-            r"(?:\b(?:required|mandatory|must have|must know)\b|обязательн[аоы]?|требуется|необходим[оа]?).{0,45}\b(?:sql|mysql|postgresql)\b|"
-            r"\b(?:sql|mysql|postgresql)\b.{0,45}(?:\b(?:required|mandatory|must have)\b|обязательн[аоы]?|требуется|необходим[оа]?)",
-            part,
-        )
-        for part in sql_mentions
-    )
-    if mandatory_sql:
-        return {**lead, "profit_score": 0, "eligible": False, "rank_reason": "SQL outside confirmed stack"}
-    ambiguous_sql = [
-        part for part in sql_mentions
-        if not any(marker in part for marker in optional_sql)
-    ]
-    if ambiguous_sql:
-        return {
-            **lead, "profit_score": 0, "eligible": False,
-            "manual_review_required": True,
-            "manual_review_reason": "SQL requirement is ambiguous",
-            "rank_reason": "SQL requires manual review",
-        }
     # Known stale listing: Thimble.cz remote-job vacancy from September 2023.
     # Do not send a real application to this archived-era posting.
     if "remote-job.ru/vacancy/show/729285/" in str(lead.get("url") or ""):
@@ -410,6 +378,8 @@ def rank_lead(lead: Dict[str, Any]) -> Dict[str, Any]:
     source = str(lead.get("source") or "").lower()
     title = str(lead.get("title") or "").lower()
     if source not in FREELANCE_SOURCES:
+        # Reject clearly unrelated roles before inspecting incidental skill mentions.
+        # SQL in a backend/analyst/teaching vacancy must not turn it into a frontend review item.
         if any(x in title for x in NON_TARGET_TITLE_TERMS):
             return {**lead, "profit_score": 0, "eligible": False, "rank_reason": "non-target job title"}
         if not any(x in title for x in TARGET_TITLE_TERMS):
@@ -449,6 +419,42 @@ def rank_lead(lead: Dict[str, Any]) -> Dict[str, Any]:
             if re.search(r"(?<![\d–—-])\b[4-9]\s*(?:[-–—]\s*\d+\s*)?(?:год|года|лет|years?)", experience):
                 return {**lead, "profit_score": 0, "eligible": False, "rank_reason": "experience above 3 years"}
 
+    # SQL is not in the confirmed candidate stack. Only an explicitly mandatory
+    # SQL requirement is a hard blocker; ambiguous mentions go to human review.
+    sql_parts = re.split(r"[\n.!?;]", text)
+    optional_sql = (
+        "optional", "nice to have", "nice-to-have", "not required",
+        "not mandatory", "preferred", "would be a plus", "is a plus",
+        "are a plus", "an advantage", "advantageous", "good to have",
+        "beneficial", "desirable", "a bonus", "bonus point",
+        "не требуется", "необязател", "будет плюсом", "как плюс",
+        "плюсом", "преимуществ", "желательно", "желателен",
+        "приветствуется",
+    )
+    sql_mentions = [part for part in sql_parts
+                    if re.search(r"\b(?:sql|mysql|postgresql)\b", part)]
+    mandatory_sql = any(
+        not any(marker in part for marker in optional_sql)
+        and re.search(
+            r"(?:\b(?:required|mandatory|must have|must know)\b|обязательн[аоы]?|требуется|необходим[оа]?).{0,45}\b(?:sql|mysql|postgresql)\b|"
+            r"\b(?:sql|mysql|postgresql)\b.{0,45}(?:\b(?:required|mandatory|must have)\b|обязательн[аоы]?|требуется|необходим[оа]?)",
+            part,
+        )
+        for part in sql_mentions
+    )
+    if mandatory_sql:
+        return {**lead, "profit_score": 0, "eligible": False, "rank_reason": "SQL outside confirmed stack"}
+    ambiguous_sql = [
+        part for part in sql_mentions
+        if not any(marker in part for marker in optional_sql)
+    ]
+    if ambiguous_sql:
+        return {
+            **lead, "profit_score": 0, "eligible": False,
+            "manual_review_required": True,
+            "manual_review_reason": "SQL requirement is ambiguous",
+            "rank_reason": "SQL requires manual review",
+        }
     if source in FREELANCE_SOURCES and not any(x in title for x in (
         "react", "typescript", "javascript", "frontend", "front-end", "front end",
         "фронтенд", "html", "css", "верст", "вёрст", "лендинг", "landing",
