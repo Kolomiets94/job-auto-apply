@@ -26,6 +26,11 @@ def apply_external(lead, proposal):
     url = str(lead.get("apply_url") or lead.get("url") or "")
     if not allowed_host(url):
         return {"status": "NEEDS_CONFIRMATION", "reason": "external_host_not_allowlisted", "apply_url": url}
+    engine = os.getenv("EXTERNAL_BROWSER_ENGINE", "playwright").strip().lower()
+    if engine == "ai_fill_only":
+        from ai_playwright_fill_only import apply_external_with_ai_fill_only
+        return apply_external_with_ai_fill_only(lead, proposal)
+
     if os.getenv("AUTO_BROWSER_APPLY") != "1":
         return {"status": "SHORTLISTED", "reason": "browser_apply_disabled"}
     if not live_applications_approved():
