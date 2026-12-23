@@ -31,7 +31,12 @@ def test_run_result_is_persisted_by_task_and_private_fields_are_excluded(monkeyp
     saved = queue_store.save_scheduled_run_result("manual:123:1", report)
     loaded = queue_store.get_scheduled_run_result("manual:123:1")
     assert loaded == saved
-    assert loaded["stats"]["found"] == 12\n    assert loaded["stats"]["jobs_ranked"] == 2\n    assert loaded["stats"]["source_collection_diagnostics"]["hh"]["status"] == "failed"\n    assert loaded["stats"]["source_collection_diagnostics"]["hh"]["error_reasons"] == ["HHAccessUnavailable HTTP 403"]\n    assert loaded["stats"]["source_collection_diagnostics"]["remote_job_ru"]["status"] == "empty"\n    assert "collection_errors" not in loaded["stats"]
+    assert loaded["stats"]["found"] == 12
+    assert loaded["stats"]["jobs_ranked"] == 2
+    assert loaded["stats"]["source_collection_diagnostics"]["hh"]["status"] == "failed"
+    assert loaded["stats"]["source_collection_diagnostics"]["hh"]["error_reasons"] == ["HHAccessUnavailable HTTP 403"]
+    assert loaded["stats"]["source_collection_diagnostics"]["remote_job_ru"]["status"] == "empty"
+    assert "collection_errors" not in loaded["stats"]
     assert loaded["shortlist"][0]["url"] == "https://example.test/jobs/123"
     assert "email" not in loaded["shortlist"][0]
     assert "phone" not in loaded["shortlist"][0]
