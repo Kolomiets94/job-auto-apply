@@ -49,11 +49,10 @@ def test_sql_in_unrelated_job_descriptions_does_not_create_frontend_review_items
     )
     for title in unrelated_titles:
         result = rank_lead({
-            "source": "habr_career",
+            "source": "hh",
             "title": title,
             "description": "SQL databases and reporting",
             "requirements": "Experience with SQL",
-            "work_mode": "REMOTE",
             "location": "Россия",
         })
         assert not result["eligible"], title
