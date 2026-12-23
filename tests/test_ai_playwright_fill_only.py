@@ -57,6 +57,10 @@ def test_network_policy_allows_only_initial_document_and_same_origin_static_gets
         origin=origin, is_navigation=False,
     )
     assert not request_is_allowed(
+        method="GET", resource_type="image", request_url="https://jobs.example.org/tracker",
+        origin=origin, is_navigation=False, allow_static_resources=False,
+    )
+    assert not request_is_allowed(
         method="POST", resource_type="document", request_url=origin,
         origin=origin, is_navigation=True,
     )
