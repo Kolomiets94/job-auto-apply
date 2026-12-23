@@ -837,7 +837,11 @@ def run(force_dry_run=False):
         ),
     )[:10]
     stats['job_ranked'] = len(ranked_jobs)
-    stats['job_actionable'] = sum(_application_priority(lead) == 0 for lead in ranked_jobs)
+    # Manual-review suitability and automatic submission capability are separate.
+    # Keep job_actionable as a backwards-compatible alias for the old channel metric.
+    stats['job_manual_reviewable'] = len(ranked_jobs)
+    stats['job_auto_submit_capable'] = sum(_application_priority(lead) == 0 for lead in ranked_jobs)
+    stats['job_actionable'] = stats['job_auto_submit_capable']
     outreach_drafts = build_outreach_drafts(job_review, limit=10)
     outreach_ids = save_outreach_drafts(outreach_drafts)
     stats["outreach_drafts_prepared"] = len(outreach_drafts)
@@ -997,7 +1001,8 @@ def run(force_dry_run=False):
         f"Layout found: {stats['layout_found']}\n"
         f"QA found: {stats['qa_found']}\n"
         f"Job vacancies ranked: {stats['job_ranked']}\n"
-        f"Job actionable channels: {stats['job_actionable']}\n"
+        f"Jobs available for manual review: {stats['job_manual_reviewable']}\n"
+        f"Jobs with configured auto-submit channel: {stats['job_auto_submit_capable']}\n"
         f"Freelance found: {stats['freelance_found']}\n"
         f"Freelance ranked: {stats['freelance_ranked']}\n"
         f"Freelance actionable channels: {stats['freelance_actionable']}\n"
