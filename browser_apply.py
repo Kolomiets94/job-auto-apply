@@ -41,10 +41,16 @@ def _storage_state(storage_state=None):
     # Prefer the refreshed encrypted session on every subsequent run. The
     # environment variable is a bootstrap source only; otherwise it would
     # overwrite the rotated cookies after every browser restart.
-    from browser_session_store import load_browser_session
-    persisted = load_browser_session("hh")
-    if persisted:
-        return persisted
+    try:
+        from browser_session_store import load_browser_session
+        persisted = load_browser_session("hh")
+        if persisted:
+            return persisted
+    except Exception as exc:
+        # A stale/corrupt encrypted DB record must not mask a valid Render
+        # bootstrap secret. Log only the exception class, never session data.
+        print("[browser-session-store] load failed; trying HH_STORAGE_STATE_JSON",
+              type(exc).__name__, flush=True)
 
     raw = os.getenv("HH_STORAGE_STATE_JSON", "").strip()
     if raw:

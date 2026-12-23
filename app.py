@@ -632,7 +632,16 @@ def _load_persisted_hh_session():
 
 
 def _hh_session_state_available():
-    return _load_persisted_hh_session() is not None
+    # Match the exact resolver used by the collectors: encrypted DB state first,
+    # then the Render HH_STORAGE_STATE_JSON bootstrap value.
+    try:
+        from browser_apply import _storage_state
+        state = _storage_state()
+        return isinstance(state, dict) and bool(state.get("cookies"))
+    except Exception as exc:
+        print("[hh-readonly-diagnostic] session resolver failed",
+              type(exc).__name__, flush=True)
+        return False
 
 
 def _start_hh_readonly_diagnostic():
@@ -644,11 +653,12 @@ def _start_hh_readonly_diagnostic():
     def run_diagnostic():
         try:
             from hh_diagnostics import diagnose
-            persisted_state = _load_persisted_hh_session()
-            if persisted_state is None:
-                print("[hh-readonly-diagnostic] skipped: encrypted session unavailable", flush=True)
+            from browser_apply import _storage_state
+            session_state = _storage_state()
+            if not isinstance(session_state, dict) or not session_state.get("cookies"):
+                print("[hh-readonly-diagnostic] skipped: session state missing or invalid", flush=True)
                 return
-            result = diagnose(storage_state=persisted_state)
+            result = diagnose(storage_state=session_state)
             safe_result = {
                 key: result.get(key)
                 for key in ("api", "api_http_status", "session", "web_search")
