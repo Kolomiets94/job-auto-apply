@@ -21,7 +21,7 @@ jobs:
     env:
       STAGING_URL: https://job-auto-apply-cloud-test.onrender.com
     steps:
-      - name: Trigger and verify a draft-only staging run
+      - name: Trigger, verify and print the saved draft-only report
         shell: bash
         run: |
           set -euo pipefail
@@ -30,8 +30,8 @@ jobs:
             local audience="$1"
             local encoded response
             encoded=$(python -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$audience")
-            response=$(curl --fail --silent --show-error --retry 4 --retry-delay 10 \
-              -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            response=$(curl --fail --silent --show-error --retry 4 --retry-delay 10 \\
+              -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \\
               "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${encoded}")
             printf '%s' "$response" | python -c 'import json,sys; print(json.load(sys.stdin)["value"])'
           }
@@ -44,31 +44,42 @@ jobs:
           echo "::add-mask::$STATUS_TOKEN"
           echo "::add-mask::$RESULT_TOKEN"
 
-          RESPONSE=$(curl --fail-with-body --silent --show-error --retry 4 --retry-delay 10 \
-            --max-time 240 -X POST -H "Authorization: Bearer $TRIGGER_TOKEN" \
+          RESPONSE=$(curl --fail-with-body --silent --show-error --retry 4 --retry-delay 10 \\
+            --max-time 240 -X POST -H "Authorization: Bearer $TRIGGER_TOKEN" \\
             "${STAGING_URL}/run/scheduled")
           echo "$RESPONSE"
           TASK_ID=$(printf '%s' "$RESPONSE" | python -c 'import json,sys; print(json.load(sys.stdin)["task_id"])')
           test -n "$TASK_ID"
           STATUS_URL="${STAGING_URL}/run/scheduled/status/$TASK_ID"
+          REPORT_URL="${STAGING_URL}/run/scheduled/result/$TASK_ID"
 
           for attempt in $(seq 1 24); do
             # Repeated idempotent triggers wake a free Render instance after spin-down.
-            curl --fail-with-body --silent --show-error --max-time 240 \
-              -X POST -H "Authorization: Bearer $TRIGGER_TOKEN" \
+            curl --fail-with-body --silent --show-error --max-time 240 \\
+              -X POST -H "Authorization: Bearer $TRIGGER_TOKEN" \\
               "${STAGING_URL}/run/scheduled" >/dev/null
-            RESULT=$(curl --fail-with-body --silent --show-error --max-time 60 \
+            RESULT=$(curl --fail-with-body --silent --show-error --max-time 60 \\
               -H "Authorization: Bearer $STATUS_TOKEN" "$STATUS_URL")
             STATE=$(printf '%s' "$RESULT" | python -c 'import json,sys; print(json.load(sys.stdin).get("status","unknown"))')
             echo "Staging task status $attempt: $STATE"
             case "$STATE" in
               completed)
-                echo "Draft-only staging run completed. Fetching its persisted, read-only report."
-                REPORT=$(curl --fail-with-body --silent --show-error --max-time 60 \
-                  -H "Authorization: Bearer $RESULT_TOKEN" \
-                  "${STAGING_URL}/run/scheduled/result/$TASK_ID")
-                printf '%s' "$REPORT" | python -c 'import json,sys; r=json.load(sys.stdin); print(json.dumps({k:r.get(k) for k in ("task_id","created_at","stats")},ensure_ascii=False)); print("SHORTLIST:"); print(json.dumps(r.get("shortlist",[])[:30],ensure_ascii=False)); print("MANUAL REVIEW:"); print(json.dumps(r.get("review_items",[])[:30],ensure_ascii=False))'
-                echo "Draft-only staging run completed. No applications or outbound messages were sent."
+                REPORT=$(curl --fail-with-body --silent --show-error --max-time 60 \\
+                  -H "Authorization: Bearer $RESULT_TOKEN" "$REPORT_URL")
+                echo "$REPORT" | python -c '
+          import json,sys
+          report=json.load(sys.stdin)
+          print("Saved draft-only report:")
+          print(json.dumps({
+            "task_id": report.get("task_id"),
+            "created_at": report.get("created_at"),
+            "stats": report.get("stats", {}),
+            "shortlist": (report.get("shortlist") or [])[:30],
+            "review_items": (report.get("review_items") or [])[:30],
+            "results": report.get("results", []),
+          }, ensure_ascii=False, indent=2))
+          '
+                echo "Draft-only staging run completed. No Telegram summary or applications were sent."
                 exit 0
                 ;;
               failed)
