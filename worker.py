@@ -3,7 +3,7 @@
 import os
 import traceback
 from pathlib import Path
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, as_completed, wait
 from job_sources import JOB_COLLECTORS
 
 from main import QUERIES, HHAccessUnavailable, hh_search, hh_search_hybrid, remoteok
@@ -256,33 +256,63 @@ def deliver_notifications(notifications):
     ]
 
 
-def _enrich_with_progress(leads, enrich_lead, stage="jobs", max_workers=3):
-    """Enrich a batch concurrently while logging bounded, privacy-safe progress."""
+def _enrich_with_progress(
+    leads, enrich_lead, stage="jobs", max_workers=3, deadline_seconds=110
+):
+    """Enrich concurrently, but never let a stalled source block the whole run."""
     total = len(leads)
     if not total:
         print(f"[enrichment] {stage}: no candidates", flush=True)
         return []
 
     print(
-        f"[enrichment] {stage}: starting candidates={total} workers={max_workers}",
+        f"[enrichment] {stage}: starting candidates={total} workers={max_workers} "
+        f"deadline_seconds={deadline_seconds}",
         flush=True,
     )
-    results = [None] * total
+    # Keep every original lead as a safe fallback. A timed-out enrichment must
+    # not discard a vacancy or replace its known metadata with an empty result.
+    results = [
+        {**lead, "enrichment_error": "enrichment_deadline_exceeded"}
+        for lead in leads
+    ]
     completed = 0
-    with ThreadPoolExecutor(max_workers=max_workers) as pool:
-        futures = {
-            pool.submit(enrich_lead, lead): index
-            for index, lead in enumerate(leads)
-        }
-        for future in as_completed(futures):
-            results[futures[future]] = future.result()
+    pool = ThreadPoolExecutor(max_workers=max_workers)
+    futures = {
+        pool.submit(enrich_lead, lead): index
+        for index, lead in enumerate(leads)
+    }
+    try:
+        done, pending = wait(futures, timeout=max(0, deadline_seconds))
+        for future in done:
+            index = futures[future]
+            try:
+                enriched = future.result()
+                results[index] = enriched if isinstance(enriched, dict) else leads[index]
+            except Exception:
+                results[index] = {
+                    **leads[index], "enrichment_error": "enrichment_failed"
+                }
             completed += 1
             if completed % 10 == 0 or completed == total:
                 print(
                     f"[enrichment] {stage}: progress={completed}/{total}",
                     flush=True,
                 )
-    print(f"[enrichment] {stage}: complete={total}", flush=True)
+        for future in pending:
+            future.cancel()
+        if pending:
+            print(
+                f"[enrichment] {stage}: deadline_reached "
+                f"completed={completed}/{total} pending={len(pending)}",
+                flush=True,
+            )
+        else:
+            print(f"[enrichment] {stage}: complete={total}", flush=True)
+    finally:
+        # Do not use the executor context manager here: its implicit
+        # shutdown(wait=True) would reintroduce the unbounded wait.
+        pool.shutdown(wait=False, cancel_futures=True)
     return results
 
 def _application_limit(name):
