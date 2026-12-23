@@ -65,3 +65,16 @@ def test_request_policy_allows_only_initial_same_origin_document_and_static_gets
     policy.mark_dom_content_loaded()
     assert not policy.allows("GET", "script", "https://jobs.example.org/assets/later.js")
     assert not policy.allows("GET", "document", url)
+
+
+
+def test_pinned_browser_use_action_agent_api_is_available():
+    from browser_use import Agent, Browser, BrowserConfig, Controller
+    from browser_use.browser.context import BrowserContext, BrowserContextConfig
+
+    assert Agent is not None
+    assert Browser is not None
+    assert BrowserConfig is not None
+    assert Controller is not None
+    assert BrowserContext is not None
+    assert BrowserContextConfig is not None
