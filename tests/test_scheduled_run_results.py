@@ -12,7 +12,13 @@ def _isolated_db(monkeypatch, tmp_path):
 def test_run_result_is_persisted_by_task_and_private_fields_are_excluded(monkeypatch, tmp_path):
     _isolated_db(monkeypatch, tmp_path)
     report = {
-        "stats": {"found": 12, "jobs_ranked": 2, "collection_errors": ["private error"],\n                  "source_collection_diagnostics": {\n                      "hh": {"status": "failed", "collected_count": 0, "error_count": 1,\n                             "error_reasons": ["HHAccessUnavailable HTTP 403"]},\n                      "remote_job_ru": {"status": "empty", "collected_count": 0, "error_count": 0,\n                                        "error_reasons": []},\n                  }},
+        "stats": {"found": 12, "jobs_ranked": 2, "collection_errors": ["private error"],
+                  "source_collection_diagnostics": {
+                      "hh": {"status": "failed", "collected_count": 0, "error_count": 1,
+                             "error_reasons": ["HHAccessUnavailable HTTP 403"]},
+                      "remote_job_ru": {"status": "empty", "collected_count": 0, "error_count": 0,
+                                        "error_reasons": []},
+                  }},
         "shortlist": [{
             "title": "Junior React Developer", "company": "Example",
             "source": "remote_job_ru", "url": "https://example.test/jobs/123?tracking=secret",
