@@ -398,3 +398,22 @@ def test_build_rejection_reason_summary_aggregates_roles_and_limits_output():
 
 def test_build_rejection_reason_summary_handles_empty_diagnostics():
     assert worker.build_rejection_reason_summary({}) == []
+
+
+def test_source_collection_diagnostics_distinguish_empty_failed_and_unattempted(monkeypatch):
+    monkeypatch.setattr(worker, "COLLECTION_SOURCE_ATTEMPTED", {"empty", "failed", "partial"})
+    monkeypatch.setattr(worker, "COLLECTION_SOURCE_COUNTS", {"empty": 0, "failed": 0, "partial": 4})
+    monkeypatch.setattr(worker, "COLLECTION_ERRORS", [
+        {"source": "failed", "reason": "TimeoutError"},
+        {"source": "partial:query", "reason": "HTTP 403"},
+        {"source": "hh:frontend", "reason": "HTTP 403"},
+    ])
+    report = worker.build_source_collection_diagnostics(
+        {"empty", "failed", "partial", "not_run", "hh"}
+    )
+    assert report["empty"]["status"] == "empty"
+    assert report["failed"]["status"] == "failed"
+    assert report["partial"]["status"] == "partial_error"
+    assert report["not_run"]["status"] == "not_attempted"
+    assert report["hh"]["status"] == "failed"
+    assert report["hh"]["error_reasons"] == ["HTTP 403"]

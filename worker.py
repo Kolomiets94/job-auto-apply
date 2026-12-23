@@ -68,6 +68,8 @@ def load_resume_text():
 
 COLLECTION_ERRORS = []
 COLLECTION_RAW_COUNT = 0
+COLLECTION_SOURCE_COUNTS = {}
+COLLECTION_SOURCE_ATTEMPTED = set()
 
 
 def _lead_key(lead):
@@ -117,7 +119,9 @@ def collect_freelance_all():
         ("freelancer_com", collect_freelancer_com),
     ):
         try:
+            COLLECTION_SOURCE_ATTEMPTED.add(source)
             collected = collector()
+            COLLECTION_SOURCE_COUNTS[source] = COLLECTION_SOURCE_COUNTS.get(source, 0) + len(collected)
             leads.extend(collected)
             print(f"[collector] {source}: {len(collected)} leads", flush=True)
         except Exception as exc:
@@ -131,11 +135,15 @@ def collect_all():
     global COLLECTION_RAW_COUNT
     COLLECTION_ERRORS.clear()
     COLLECTION_RAW_COUNT = 0
+    COLLECTION_SOURCE_COUNTS.clear()
+    COLLECTION_SOURCE_ATTEMPTED.clear()
     leads = []
     hh_available = True
     for tag, query in QUERIES:
         try:
+            COLLECTION_SOURCE_ATTEMPTED.add("hh")
             matches = hh_search(tag, query)
+            COLLECTION_SOURCE_COUNTS["hh"] = COLLECTION_SOURCE_COUNTS.get("hh", 0) + len(matches)
             print(f"[collector] hh {tag} / {query}: {len(matches)} leads", flush=True)
             leads += matches
         except Exception as exc:
@@ -149,7 +157,9 @@ def collect_all():
     # Also collect HH hybrid vacancies in Yekaterinburg; the ranker rejects hybrid roles elsewhere.
     for tag, query in (QUERIES if hh_available else []):
         try:
+            COLLECTION_SOURCE_ATTEMPTED.add("hh_hybrid")
             matches = hh_search_hybrid(tag, query)
+            COLLECTION_SOURCE_COUNTS["hh_hybrid"] = COLLECTION_SOURCE_COUNTS.get("hh_hybrid", 0) + len(matches)
             print(f"[collector] hh hybrid {tag} / {query}: {len(matches)} leads", flush=True)
             leads += matches
         except Exception as exc:
@@ -158,17 +168,22 @@ def collect_all():
                 break
 
     try:
-        leads += remoteok()
+        COLLECTION_SOURCE_ATTEMPTED.add("remoteok")
+        remoteok_leads = remoteok()
+        COLLECTION_SOURCE_COUNTS["remoteok"] = len(remoteok_leads)
+        leads += remoteok_leads
     except Exception as exc:
         record_collection_error("remoteok", exc)
 
     # Independent employment sources run concurrently with bounded request timeouts.
     with ThreadPoolExecutor(max_workers=4) as pool:
         futures = {pool.submit(collector): source for source, collector in JOB_COLLECTORS}
+        COLLECTION_SOURCE_ATTEMPTED.update(futures.values())
         for future in as_completed(futures):
             source = futures[future]
             try:
                 collected = future.result()
+                COLLECTION_SOURCE_COUNTS[source] = len(collected)
                 leads.extend(collected)
                 print(f"[collector] {source}: {len(collected)} leads", flush=True)
             except Exception as exc:
@@ -411,6 +426,54 @@ def build_job_source_diagnostics(candidates, enriched, assessed):
 
 
 
+def build_source_collection_diagnostics(expected_sources=None):
+    """Distinguish empty feeds, failed collectors and sources not attempted."""
+    from collections import defaultdict
+
+    if expected_sources is None:
+        expected_sources = {
+            "hh", "hh_hybrid", "remoteok",
+            *(name for name, _collector in JOB_COLLECTORS),
+            "freelance", "freelancehunt", "weblancer", "freelancer_com",
+        }
+    errors_by_source = defaultdict(list)
+    for error in COLLECTION_ERRORS:
+        raw_source = str(error.get("source") or "unknown")
+        if raw_source.startswith("hh-hybrid:"):
+            source = "hh_hybrid"
+        elif raw_source.startswith("hh:"):
+            source = "hh"
+        else:
+            source = raw_source.split(":", 1)[0]
+        errors_by_source[source].append(str(error.get("reason") or "unknown"))
+
+    diagnostics = {}
+    for source in sorted(set(expected_sources) | set(COLLECTION_SOURCE_ATTEMPTED)
+                         | set(COLLECTION_SOURCE_COUNTS) | set(errors_by_source)):
+        count = int(COLLECTION_SOURCE_COUNTS.get(source, 0) or 0)
+        errors = errors_by_source.get(source, [])
+        # A recorded collector error is itself evidence that the source was attempted,
+        # even when the collector failed before returning a result.
+        attempted = source in COLLECTION_SOURCE_ATTEMPTED or bool(errors)
+        if not attempted:
+            status = "not_attempted"
+        elif errors and count:
+            status = "partial_error"
+        elif errors:
+            status = "failed"
+        elif count:
+            status = "collected"
+        else:
+            status = "empty"
+        diagnostics[source] = {
+            "status": status,
+            "collected_count": count,
+            "error_count": len(errors),
+            "error_reasons": errors[:5],
+        }
+    return diagnostics
+
+
 def build_rejection_reason_summary(eligibility, limit=6):
     """Aggregate first-fired ranker rejection reasons for the concise Telegram report."""
     from collections import Counter
@@ -501,6 +564,9 @@ def run(force_dry_run=False):
     from entry_level import is_placement
     global COLLECTION_RAW_COUNT
     COLLECTION_RAW_COUNT = 0
+    COLLECTION_ERRORS.clear()
+    COLLECTION_SOURCE_COUNTS.clear()
+    COLLECTION_SOURCE_ATTEMPTED.clear()
     reset_origin_diagnostics()
     try:
         started = _suppress_telegram_message("Job Auto Apply: поиск вакансий и заказов запущен.")
@@ -611,6 +677,8 @@ def run(force_dry_run=False):
     )
     print(f"[job_source_diagnostics] {job_source_diagnostics}", flush=True)
     print(f"[freelance_source_diagnostics] {freelance_source_diagnostics}", flush=True)
+    source_collection_diagnostics = build_source_collection_diagnostics()
+    print(f"[source_collection_diagnostics] {source_collection_diagnostics}", flush=True)
 
     daily_limits = {
         "jobs_submitted": _application_limit("DAILY_JOB_LIMIT"),
@@ -653,6 +721,7 @@ def run(force_dry_run=False):
         "job_source_diagnostics": job_source_diagnostics,
         "freelance_source_diagnostics": freelance_source_diagnostics,
         "collection_errors": list(COLLECTION_ERRORS),
+        "source_collection_diagnostics": source_collection_diagnostics,
         "resume_configured": bool(load_resume_text()),
         "found": len(leads),
         "raw_found": COLLECTION_RAW_COUNT or len(fresh),
