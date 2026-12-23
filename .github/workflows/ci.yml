@@ -14,6 +14,8 @@ jobs:
           python-version: "3.12"
       - name: Install dependencies
         run: pip install -r requirements.txt
+      - name: Install Chromium for Browser Use smoke test
+        run: playwright install --with-deps chromium
       - name: Collect tests
         run: pytest --collect-only -q
       - name: Run tests
