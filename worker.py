@@ -464,6 +464,38 @@ def build_rejection_reason_summary(eligibility, limit=6):
             break
     return result
 
+def _public_run_vacancy(lead):
+    """Keep public vacancy metadata only; exclude resume and application text."""
+    allowed = (
+        "title", "company", "employer", "source", "url", "location",
+        "salary", "budget", "experience", "work_mode", "profit_score",
+        "eligible", "manual_review_required", "manual_review_reason",
+        "rank_reason", "salary_review_required", "category",
+    )
+    result = {}
+    for key in allowed:
+        value = lead.get(key)
+        if value is None:
+            continue
+        if isinstance(value, (bool, int, float)):
+            result[key] = value
+        elif isinstance(value, str):
+            result[key] = value[:500]
+        elif key in ("salary", "budget"):
+            result[key] = str(value)[:160]
+    url = result.get("url")
+    if url:
+        from urllib.parse import urlsplit, urlunsplit
+        try:
+            parts = urlsplit(str(url))
+            if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password:
+                result.pop("url", None)
+            else:
+                result["url"] = urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+        except ValueError:
+            result.pop("url", None)
+    return result
+
 def run(force_dry_run=False):
     from aggregator_origin import reset_origin_diagnostics, origin_diagnostics
     from entry_level import is_placement
@@ -1232,8 +1264,16 @@ def run(force_dry_run=False):
             }
 
     print(f"[telegram] summary delivery: {summary_delivery}", flush=True)
+    review_items = []
+    for lead in job_leads:
+        assessed = rank_lead(lead)
+        if assessed.get("manual_review_required") or assessed.get("salary_review_required"):
+            review_items.append(_public_run_vacancy(assessed))
+
     return {
         "stats": stats,
+        "shortlist": [_public_run_vacancy(lead) for lead in ranked],
+        "review_items": review_items[:200],
         "results": results,
         "notifications": notifications,
         "notification_deliveries": deliveries,

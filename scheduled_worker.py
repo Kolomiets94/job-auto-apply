@@ -66,6 +66,8 @@ def process_one(worker_id, run_worker):
             raise RuntimeError(f"scheduled run did not confirm Telegram summary delivery: {reason}")
 
         if not lost_lease.is_set():
+            from queue_store import save_scheduled_run_result
+            save_scheduled_run_result(task["id"], report)
             finish_scheduled_task(task["id"], worker_id)
             print(
                 "[scheduled-worker] completed",
