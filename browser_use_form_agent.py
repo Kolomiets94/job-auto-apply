@@ -80,7 +80,7 @@ async def _run_agent(url: str, lead: dict[str, Any], proposal: str) -> BrowserFo
 
     browser = Browser("chromium", headless=True, allowed_domains=[host])
     llm_config = {
-        "model": os.getenv("BROWSER_USE_MODEL", "gpt-4.1-mini").strip(),
+        "model": os.getenv("BROWSER_USE_MODEL", "gpt-6-luna").strip(),
         "api_key": api_key,
     }
     base_url = os.getenv("BROWSER_USE_BASE_URL", "").strip()
