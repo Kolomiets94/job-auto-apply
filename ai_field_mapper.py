@@ -83,7 +83,7 @@ def map_form_fields(fields: list[dict[str, Any]]) -> dict[int, str]:
         index, value_key = row.get("index"), row.get("value_key")
         if type(index) is not int or index < 0 or index >= len(fields):
             raise AIFieldMappingError("ai_mapping_index_out_of_range")
-        if value_key not in ALLOWED_VALUE_KEYS or index in result:
+        if not isinstance(value_key, str) or value_key not in ALLOWED_VALUE_KEYS or index in result:
             raise AIFieldMappingError("ai_mapping_key_invalid_or_duplicate")
         result[index] = value_key
     return result
