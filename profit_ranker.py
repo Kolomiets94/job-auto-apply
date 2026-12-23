@@ -335,8 +335,13 @@ def rank_lead(lead: Dict[str, Any]) -> Dict[str, Any]:
     if any(x in title for x in BLOCK) or re.search(r"(?<![a-z])vue(?![a-z])", title):
         return {**lead, "profit_score": 0, "eligible": False, "rank_reason": "excluded job title"}
 
+    source = str(lead.get("source") or "").lower()
+    # Discard clearly unrelated employment roles before work-mode and skill review.
+    if source not in FREELANCE_SOURCES and any(x in title for x in NON_TARGET_TITLE_TERMS):
+        return {**lead, "profit_score": 0, "eligible": False, "rank_reason": "non-target job title"}
+
     # Unknown work format is not evidence of incompatibility: hold it for review.
-    if _work_mode(lead) == "unknown" and str(lead.get("source") or "").lower() not in FREELANCE_SOURCES:
+    if _work_mode(lead) == "unknown" and source not in FREELANCE_SOURCES:
         return {
             **lead, "profit_score": 0, "eligible": False,
             "manual_review_required": True,
@@ -376,13 +381,8 @@ def rank_lead(lead: Dict[str, Any]) -> Dict[str, Any]:
     if _location_rejected(lead, text):
         return {**lead, "profit_score": 0, "eligible": False, "rank_reason": "explicit location/work-authorization restriction"}
 
-    source = str(lead.get("source") or "").lower()
     title = str(lead.get("title") or "").lower()
     if source not in FREELANCE_SOURCES:
-        # Reject clearly unrelated roles before inspecting incidental skill mentions.
-        # SQL in a backend/analyst/teaching vacancy must not turn it into a frontend review item.
-        if any(x in title for x in NON_TARGET_TITLE_TERMS):
-            return {**lead, "profit_score": 0, "eligible": False, "rank_reason": "non-target job title"}
         if not any(x in title for x in TARGET_TITLE_TERMS):
             return {**lead, **_manual_review_metadata(lead, "job title outside target roles"), "profit_score": 0, "eligible": False, "rank_reason": "job title outside target roles"}
         experience = re.sub(r"\s*([–—-])\s*", r"\1", str(lead.get("experience") or "").lower())
