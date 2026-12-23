@@ -398,6 +398,45 @@ def due_outreach_followups(limit=100):
     return [dict(row) for row in rows]
 
 
+def _safe_run_result_items(items, result_rows=False):
+    if not isinstance(items, list):
+        return []
+    listing_keys = (
+        "title", "company", "employer", "source", "url", "location",
+        "salary", "budget", "experience", "work_mode", "profit_score",
+        "eligible", "manual_review_required", "manual_review_reason",
+        "rank_reason", "salary_review_required", "category",
+    )
+    result_keys = ("title", "source", "url", "status", "reason")
+    safe = []
+    for item in items[:200]:
+        if not isinstance(item, dict):
+            continue
+        row = {}
+        for key in (result_keys if result_rows else listing_keys):
+            value = item.get(key)
+            if value is None:
+                continue
+            if isinstance(value, (bool, int, float)):
+                row[key] = value
+            elif isinstance(value, str):
+                row[key] = value[:500]
+            elif key in ("salary", "budget"):
+                row[key] = str(value)[:160]
+        url = row.get("url")
+        if url:
+            from urllib.parse import urlsplit, urlunsplit
+            try:
+                parts = urlsplit(str(url))
+                if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password:
+                    row.pop("url", None)
+                else:
+                    row["url"] = urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+            except ValueError:
+                row.pop("url", None)
+        safe.append(row)
+    return safe
+
 def save_scheduled_run_result(task_id, report):
     """Persist a privacy-filtered, read-only summary for one completed draft run."""
     if not task_id or len(str(task_id)) > 200 or not isinstance(report, dict):
@@ -419,9 +458,9 @@ def save_scheduled_run_result(task_id, report):
         "task_id": str(task_id),
         "created_at": datetime.now(timezone.utc).isoformat(),
         "stats": safe_stats,
-        "shortlist": report.get("shortlist", [])[:200] if isinstance(report.get("shortlist"), list) else [],
-        "review_items": report.get("review_items", [])[:200] if isinstance(report.get("review_items"), list) else [],
-        "results": report.get("results", [])[:200] if isinstance(report.get("results"), list) else [],
+        "shortlist": _safe_run_result_items(report.get("shortlist")),
+        "review_items": _safe_run_result_items(report.get("review_items")),
+        "results": _safe_run_result_items(report.get("results"), result_rows=True),
     }
     encoded = json.dumps(safe_report, ensure_ascii=False, separators=(",", ":"))
     with _db() as connection:
