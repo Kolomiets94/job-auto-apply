@@ -35,6 +35,9 @@ def _complete_one_time_telegram_setup():
                 % (bool(token), len(secret) >= 32),
                 flush=True,
             )
+            # Missing optional credentials are terminal for this process.
+            # Render health checks repeatedly hit "/", so avoid log spam.
+            _telegram_setup_done = True
             return None
         try:
             import requests
