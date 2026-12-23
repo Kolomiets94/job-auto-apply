@@ -50,6 +50,17 @@ class EnrichmentTests(unittest.TestCase):
         self.assertEqual(request.call_count, 1)
         self.assertEqual(lead['enrichment_error'], 'unverified_source_url')
 
+    def test_hh_uses_authenticated_browser_enrichment_not_anonymous_http(self):
+        lead = {**self.lead(), 'source': 'hh', 'url': 'https://hh.ru/vacancy/123',
+                'description': 'Junior React'}
+        expected = {**lead, 'description': 'React TypeScript remote', 'enriched': True}
+        with patch('hh_web_search.enrich_hh_vacancy', return_value=expected) as browser:
+            with patch('lead_enrichment.requests.get') as anonymous_http:
+                result = enrich_lead(lead)
+        browser.assert_called_once_with(lead)
+        anonymous_http.assert_not_called()
+        self.assertEqual(result['description'], 'React TypeScript remote')
+
     def test_does_not_fetch_senior_or_unknown_source(self):
         self.assertFalse(needs_enrichment({**self.lead(), 'title': 'Senior React Developer'}))
         self.assertFalse(needs_enrichment({**self.lead(), 'source': 'unknown'}))
