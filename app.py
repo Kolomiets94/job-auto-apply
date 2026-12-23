@@ -585,7 +585,8 @@ def _start_one_shot_from_deploy():
             report = run_worker(force_dry_run=True)
             stats = report.get("stats", {})
             fields = ("found", "fresh_unique", "unique_checked", "ranked",
-                      "job_ranked", "job_actionable", "drafted", "submitted",
+                      "job_ranked", "job_manual_reviewable", "job_auto_submit_capable",
+                      "job_actionable", "drafted", "submitted",
                       "smtp_configured", "freelancehunt_token_configured",
                       "remote_job_identity_configured", "collection_errors")
             print("[one-shot] complete", {key: stats.get(key) for key in fields}, flush=True)
