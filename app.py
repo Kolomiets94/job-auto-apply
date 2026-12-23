@@ -713,7 +713,7 @@ def scheduled_run_result(task_id):
     claims = _scheduler_claims(audience=base + "/run/scheduled/result")
     if not claims:
         return jsonify({"error": "unauthorized"}), 401
-    if not re.fullmatch(r"(?:\\d{4}-\\d{2}-\\d{2}T\\d{2}|manual:\\d+:\\d+)", task_id):
+    if not re.fullmatch(r"(?:\d{4}-\d{2}-\d{2}T\d{2}|manual:\d+:\d+)", task_id):
         return jsonify({"error": "invalid_task_id"}), 400
     try:
         from queue_store import get_scheduled_run_result
