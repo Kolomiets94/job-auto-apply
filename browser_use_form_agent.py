@@ -1,8 +1,8 @@
-"""Local open-source Browser Use adapter backed by the OpenAI API.
+"""Local open-source Browser Use adapter backed by Cloudflare Workers AI.
 
-This uses the Python Browser Use package and a local Chromium browser. It does
-not use Browser Use Cloud. OPENAI_API_KEY is an API credential (ChatGPT
-subscriptions do not provide API usage automatically).
+The agent runs in this Python service and drives the service's local Chromium.
+Only LLM inference is sent to Cloudflare Workers AI via its OpenAI-compatible
+Chat Completions endpoint. This does not use Browser Use Cloud or OpenAI API.
 """
 from __future__ import annotations
 
@@ -53,9 +53,12 @@ async def _run_agent(url: str, lead: dict[str, Any], proposal: str) -> BrowserFo
     except ImportError as exc:
         raise BrowserUseExecutionError("browser_use_dependency_missing") from exc
 
-    api_key = os.getenv("OPENAI_API_KEY", "").strip()
+    api_key = os.getenv("CLOUDFLARE_API_TOKEN", "").strip()
+    account_id = os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
     if not api_key:
-        raise BrowserUseExecutionError("OPENAI_API_KEY_missing_for_browser_use")
+        raise BrowserUseExecutionError("CLOUDFLARE_API_TOKEN_missing")
+    if not account_id:
+        raise BrowserUseExecutionError("CLOUDFLARE_ACCOUNT_ID_missing")
 
     host = (urlsplit(url).hostname or "").lower()
     name = os.getenv("REMOTE_JOB_NAME", "").strip()
@@ -79,14 +82,12 @@ async def _run_agent(url: str, lead: dict[str, Any], proposal: str) -> BrowserFo
     )
 
     browser = Browser("chromium", headless=True, allowed_domains=[host])
-    llm_config = {
-        "model": os.getenv("BROWSER_USE_MODEL", "gpt-6-luna").strip(),
-        "api_key": api_key,
-    }
-    base_url = os.getenv("BROWSER_USE_BASE_URL", "").strip()
-    if base_url:
-        llm_config["base_url"] = base_url
-    llm = ChatOpenAI(**llm_config)
+    model = os.getenv("BROWSER_USE_MODEL", "@cf/zai-org/glm-4.7-flash").strip()
+    base_url = (
+        "https://api.cloudflare.com/client/v4/accounts/"
+        f"{account_id}/ai/v1"
+    )
+    llm = ChatOpenAI(model=model, api_key=api_key, base_url=base_url)
 
     sensitive_data = {
         host: {
