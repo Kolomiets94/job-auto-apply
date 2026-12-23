@@ -83,7 +83,7 @@ def _field_metadata(field: Any) -> dict[str, Any]:
     return data
 
 
-def _install_network_guard(context: Any, page: Any, start_url: str) -> None:
+def _install_network_guard(context: Any, page: Any, start_url: str) -> dict[str, bool]:
     origin = start_url
     initial_navigation_seen = {"value": False}
     network_state = {"static_resources_allowed": True}
