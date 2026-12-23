@@ -33,3 +33,27 @@ def test_unqualified_sql_mention_stays_for_manual_review():
     result = rank_lead({**BASE, "requirements": "Experience with SQL databases"})
     assert not result["eligible"]
     assert result["manual_review_reason"] == "SQL requirement is ambiguous"
+
+
+def test_sql_in_unrelated_job_descriptions_does_not_create_frontend_review_items():
+    unrelated_titles = (
+        "Требуется «Golang-разработчик в команду Рекламной платформы»",
+        "Требуется «Системный аналитик»",
+        "Требуется «Преподаватель IT дисциплин, тренер, эксперт»",
+        "Требуется «.Net-разработчик»",
+        "Требуется «Data Engineer / Python Developer»",
+        "Требуется «Solution архитектор»",
+        "Требуется «Java разработчик»",
+    )
+    for title in unrelated_titles:
+        result = rank_lead({
+            "source": "habr_career",
+            "title": title,
+            "description": "SQL databases and reporting",
+            "requirements": "Experience with SQL",
+            "work_mode": "REMOTE",
+            "location": "Россия",
+        })
+        assert not result["eligible"], title
+        assert not result.get("manual_review_required"), title
+        assert result["rank_reason"] != "SQL requires manual review", title
