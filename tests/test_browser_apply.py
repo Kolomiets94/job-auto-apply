@@ -235,9 +235,10 @@ def test_readiness_rejects_missing_hh_session():
         assert app._hh_session_state_available() is False
 
 
-def test_startup_diagnostic_does_not_use_bootstrap_cookie_environment(monkeypatch):
+def test_readiness_uses_bootstrap_cookie_environment_when_persistent_store_is_empty(monkeypatch):
     from unittest.mock import patch
     import app
-    monkeypatch.setenv("HH_STORAGE_STATE_JSON", '{"cookies":[{"name":"sid","value":"unsafe"}]}')
+    state = {"cookies": [{"name": "sid", "value": "redacted"}], "origins": []}
+    monkeypatch.setenv("HH_STORAGE_STATE_JSON", json.dumps(state))
     with patch("browser_session_store.load_browser_session", return_value=None):
-        assert app._hh_session_state_available() is False
+        assert app._hh_session_state_available() is True
