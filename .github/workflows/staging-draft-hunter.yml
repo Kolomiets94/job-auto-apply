@@ -3,7 +3,7 @@ name: Staging draft-only job hunter
 on:
   schedule:
     # One daily staging run keeps GitHub Actions usage within the free allowance.
-    - cron: "23 7 * * *"
+    - cron: "0 5 * * *"
   workflow_dispatch:
 
 permissions:
