@@ -22,14 +22,20 @@ def title_matches_category(title, category):
     return bool(re.search(terms.get(category, r"(?!)"), title, re.I))
 
 
-def search_hh_web(category, query):
+def search_hh_web(category, query, remote_only=True, area=None):
+    """Search HH web results with the same explicit geographic/work-mode boundary as API search."""
     state = _storage_state()
     if not state:
         raise RuntimeError("HH browser search needs a saved session")
-    url = "https://hh.ru/search/vacancy?" + urlencode({
+    params = {
         "text": query, "order_by": "publication_time",
         "items_on_page": "50",
-    })
+    }
+    if remote_only:
+        params.update({"area": "113", "schedule": "remote"})
+    elif area:
+        params["area"] = str(area)
+    url = "https://hh.ru/search/vacancy?" + urlencode(params)
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         try:
@@ -51,22 +57,26 @@ def search_hh_web(category, query):
                 const card = a.closest('[class*="vacancy-card--"]') || a.closest('[data-qa="vacancy-serp__vacancy"]') || a.closest('.vacancy-serp-item');
                 const details = card ? card.innerText : a.innerText;
                 return {title:a.innerText.trim(), url:a.href, description:details.slice(0,4000),
-                        remote:details.includes('Можно удалённо'),
-                        location:details.includes('Москва') ? 'Москва' : details.includes('Санкт-Петербург') ? 'Санкт-Петербург' : ''};
+                        remote: /можно удал[её]нно/i.test(details),
+                        location: details};
             })""")
             results = []
             for card in cards:
                 title = card.get("title", "")
                 if not title_matches_category(title, category):
                     continue
-                # Candidate accepts on-site/hybrid work in Moscow and St Petersburg.
-                if not card.get("remote") and card.get("location") not in ("Москва", "Санкт-Петербург"):
+                # Remote searches are constrained to Russia. Hybrid results are
+                # accepted only when the card itself identifies Yekaterinburg.
+                if remote_only and not card.get("remote"):
+                    continue
+                if not remote_only and not re.search(r"екатеринбург", card.get("location", ""), re.I):
                     continue
                 experience = re.search(r"\b[1-9]\s*[–—-]\s*[1-9]\s*(?:лет|год[а]?)|(?:от|from)\s*\d+\s*(?:лет|год[а]?|years?)", card.get("description", ""), re.I)
                 results.append({
                     **card, "source": "hh", "category": category,
                     "experience": experience.group(0) if experience else "",
                     "collection_method": "hh_web",
+                    "work_mode": "REMOTE" if remote_only else "HYBRID",
                 })
             return results
         finally:
