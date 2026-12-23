@@ -98,7 +98,7 @@ def enrich_hh_vacancy(lead):
     parts = urlsplit(url)
     if (parts.scheme != "https" or parts.hostname not in ("hh.ru", "www.hh.ru")
             or parts.username or parts.password or parts.port not in (None, 443)
-            or not re.fullmatch(r"/vacancy/\\d+/?", parts.path)):
+            or not re.fullmatch(r"/vacancy/\d+/?", parts.path)):
         return {**lead, "enrichment_error": "unverified_source_url"}
 
     state = _storage_state()
@@ -157,7 +157,7 @@ def enrich_hh_vacancy(lead):
                 return {**lead, "enrichment_error": "hh_description_not_found"}
             return {
                 **lead,
-                "description": re.sub(r"\\s+", " ", description)[:20000],
+                "description": re.sub(r"\s+", " ", description)[:20000],
                 "enriched": True,
                 "enrichment_method": "hh_authenticated_browser",
             }
