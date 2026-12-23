@@ -44,7 +44,15 @@ class BrowserUseRequestPolicy:
         if parsed.scheme != "https" or (parsed.hostname or "").lower() != self.host:
             return False
         if resource_type == "document":
-            if url == self.initial_url and not self.initial_document_seen:
+            target = urlsplit(self.initial_url)
+            same_initial_document = (
+                parsed.scheme == target.scheme
+                and (parsed.hostname or "").lower() == (target.hostname or "").lower()
+                and parsed.port == target.port
+                and parsed.path == target.path
+                and parsed.query == target.query
+            )
+            if same_initial_document and not self.initial_document_seen:
                 self.initial_document_seen = True
                 return True
             if redirected_from_url:
@@ -142,16 +150,17 @@ def apply_external_with_browser_use(lead: dict, proposal: str) -> dict[str, str]
                     else:
                         await route.abort()
 
-                await page.route("**/*", guard_request)
+                # Context-level routing also covers popups and any additional pages.
+                await browser_context.session.context.route("**/*", guard_request)
                 page.on("domcontentloaded", policy.mark_dom_content_loaded)
 
                 async def close_websocket(websocket):
                     await websocket.close(code=1008, reason="WebSockets disabled during fill-only review")
 
-                if hasattr(page, "route_web_socket"):
-                    await page.route_web_socket("**/*", close_websocket)
+                if hasattr(browser_context.session.context, "route_web_socket"):
+                    await browser_context.session.context.route_web_socket("**/*", close_websocket)
 
-                await page.add_init_script(
+                await browser_context.session.context.add_init_script(
                     """(() => {
                       const blockSubmit = (event) => {
                         event.preventDefault();
