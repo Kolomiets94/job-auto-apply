@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 from typing import Any
 
 import requests
@@ -18,7 +17,13 @@ class AIFieldMappingError(RuntimeError):
 
 def _parse_json_object(content: str) -> dict[str, Any]:
     text = content.strip()
-    text = re.sub(r"^\`\`\`(?:json)?\\s*|\\s*\`\`\`$", "", text, flags=re.IGNORECASE)
+    if text.startswith("```"):
+        text = text[3:]
+        if text[:4].lower() == "json":
+            text = text[4:]
+        text = text.strip()
+        if text.endswith("```"):
+            text = text[:-3].strip()
     try:
         value = json.loads(text)
     except (TypeError, json.JSONDecodeError) as exc:
@@ -26,7 +31,6 @@ def _parse_json_object(content: str) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise AIFieldMappingError("ai_mapping_invalid_shape")
     return value
-
 
 def map_form_fields(fields: list[dict[str, Any]]) -> dict[int, str]:
     """Ask the model to map field metadata to known keys, never to generate values."""
