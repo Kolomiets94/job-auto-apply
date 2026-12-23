@@ -38,9 +38,11 @@ jobs:
 
           TRIGGER_TOKEN=$(get_oidc_token "${STAGING_URL}/run/scheduled")
           STATUS_TOKEN=$(get_oidc_token "${STAGING_URL}/run/scheduled/status")
-          test -n "$TRIGGER_TOKEN" && test -n "$STATUS_TOKEN"
+          RESULT_TOKEN=$(get_oidc_token "${STAGING_URL}/run/scheduled/result")
+          test -n "$TRIGGER_TOKEN" && test -n "$STATUS_TOKEN" && test -n "$RESULT_TOKEN"
           echo "::add-mask::$TRIGGER_TOKEN"
           echo "::add-mask::$STATUS_TOKEN"
+          echo "::add-mask::$RESULT_TOKEN"
 
           RESPONSE=$(curl --fail-with-body --silent --show-error --retry 4 --retry-delay 10 \
             --max-time 240 -X POST -H "Authorization: Bearer $TRIGGER_TOKEN" \
@@ -61,7 +63,12 @@ jobs:
             echo "Staging task status $attempt: $STATE"
             case "$STATE" in
               completed)
-                echo "Draft-only staging run completed. No Telegram summary or applications were sent."
+                echo "Draft-only staging run completed. Fetching its persisted, read-only report."
+                REPORT=$(curl --fail-with-body --silent --show-error --max-time 60 \
+                  -H "Authorization: Bearer $RESULT_TOKEN" \
+                  "${STAGING_URL}/run/scheduled/result/$TASK_ID")
+                printf '%s' "$REPORT" | python -c 'import json,sys; r=json.load(sys.stdin); print(json.dumps({k:r.get(k) for k in ("task_id","created_at","stats")},ensure_ascii=False)); print("SHORTLIST:"); print(json.dumps(r.get("shortlist",[])[:30],ensure_ascii=False)); print("MANUAL REVIEW:"); print(json.dumps(r.get("review_items",[])[:30],ensure_ascii=False))'
+                echo "Draft-only staging run completed. No applications or outbound messages were sent."
                 exit 0
                 ;;
               failed)
