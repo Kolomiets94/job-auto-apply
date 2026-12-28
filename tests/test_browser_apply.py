@@ -292,3 +292,22 @@ def test_remote_job_success_requires_a_new_confirmation_notice():
     assert not browser_apply._remote_job_submission_confirmed(
         "Форма отклика", "Не удалось отправить отклик."
     )
+
+
+def test_hh_existing_application_is_not_a_new_submission_confirmation():
+    assert browser_apply._hh_response_confirmation_text(
+        "Вы уже откликались на эту вакансию", allow_already_applied=True
+    )
+    assert not browser_apply._hh_response_confirmation_text(
+        "Вы уже откликались на эту вакансию", allow_already_applied=False
+    )
+
+
+def test_hh_new_submission_confirmation_is_accepted_after_submit():
+    assert browser_apply._hh_response_confirmation_text(
+        "Ваш отклик отправлен. Вы откликнулись на вакансию.",
+        allow_already_applied=False,
+    )
+    assert browser_apply._hh_response_confirmation_text(
+        "Резюме доставлено работодателю", allow_already_applied=False
+    )
