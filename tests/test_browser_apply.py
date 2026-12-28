@@ -281,3 +281,30 @@ def test_remote_job_spoofed_host_is_rejected_before_browser_setup(monkeypatch):
         {"url": "https://remote-job.ru.evil.example/vacancy/show/123/test"}, "hello"
     )
     assert result == {"status": "SKIPPED", "reason": "unsupported_browser_source"}
+
+
+
+def test_browser_navigation_guard_requires_same_exact_https_host():
+    assert browser_apply._navigation_allowed(
+        "https://hh.ru/vacancy/123", "hh.ru", browser_apply.HH_HOSTS
+    )
+    assert browser_apply._navigation_allowed(
+        "https://hh.ru/login", "hh.ru", browser_apply.HH_HOSTS
+    )
+    assert not browser_apply._navigation_allowed(
+        "https://evil.example/landing", "hh.ru", browser_apply.HH_HOSTS
+    )
+    assert not browser_apply._navigation_allowed(
+        "https://www.hh.ru/login", "hh.ru", browser_apply.HH_HOSTS
+    )
+    assert not browser_apply._navigation_allowed(
+        "http://hh.ru/vacancy/123", "hh.ru", browser_apply.HH_HOSTS
+    )
+    assert not browser_apply._navigation_allowed(
+        "https://user:pass@hh.ru/login", "hh.ru", browser_apply.HH_HOSTS
+    )
+    assert not browser_apply._navigation_allowed(
+        "https://remote-job.ru/vacancy/show/123/test",
+        "remote-job.ru",
+        browser_apply.REMOTE_JOB_HOSTS,
+    )
