@@ -191,6 +191,7 @@ def test_two_challenges_pause_browser_but_allow_email(monkeypatch):
          patch.object(worker, "set_state"), \
          patch.object(worker, "send_message", return_value={"status": "SENT"}), \
          patch.object(worker, "should_notify", return_value=False), \
+         patch.object(worker, "claim_for_application", return_value=True), \
          patch.object(worker, "dispatch", side_effect=[
              {"status": "NEEDS_HUMAN", "reason": "remote_job_turnstile_required"},
              {"status": "NEEDS_HUMAN", "reason": "remote_job_turnstile_required"},
