@@ -461,6 +461,20 @@ def build_rejection_reason_summary(eligibility, limit=6):
             break
     return result
 
+def _hold_for_salary_review(lead):
+    """Persist salary-ambiguous vacancies in the human-review queue."""
+    lid = enqueue(lead)
+    set_state(lid, "NEEDS_HUMAN")
+    return {
+        "id": lid,
+        "title": lead.get("title"),
+        "source": lead.get("source"),
+        "url": lead.get("url"),
+        "status": "NEEDS_HUMAN",
+        "reason": "salary requires manual review",
+    }
+
+
 def run(force_dry_run=False):
     from aggregator_origin import reset_origin_diagnostics, origin_diagnostics
     from entry_level import is_placement
@@ -661,11 +675,7 @@ def run(force_dry_run=False):
     for lead in ranked:
         freelance = is_freelance(lead)
         if lead.get("salary_review_required"):
-            results.append({
-                "title": lead.get("title"), "source": lead.get("source"),
-                "url": lead.get("url"), "status": "NEEDS_HUMAN",
-                "reason": "salary requires manual review",
-            })
+            results.append(_hold_for_salary_review(lead))
             stats["needs_human"] += 1
             continue
         # QA applications are opt-in: prioritize the candidate's primary
