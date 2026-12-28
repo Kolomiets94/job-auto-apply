@@ -461,6 +461,17 @@ def _remote_job_challenge_pending(page):
     return bool(token.count() and not token.first.input_value().strip())
 
 
+def _remote_job_submission_confirmed(before, after):
+    """Only accept a success notice that appeared after the submit action."""
+    before_text = _norm(before)
+    after_text = _norm(after)
+    success_phrases = (
+        "отклик отправлен", "отклик успешно отправлен", "спасибо за отклик",
+        "ваш отклик отправлен", "отклик оставлен",
+    )
+    return any(term in after_text and term not in before_text for term in success_phrases)
+
+
 def _remote_job_validation_errors(page):
     # Scope errors to the response form and exclude informational alerts.
     errors = page.locator(
@@ -568,17 +579,14 @@ def apply_remote_job(lead: Dict, proposal: str) -> Dict[str, str]:
             if not application_time_allowed():
                 return {"status": "SKIPPED", "reason": "outside_application_hours"}
 
+            before_submit = page.locator("body").inner_text(timeout=5000) or ""
             submit.click(timeout=10000)
             page.wait_for_timeout(1600)
             if _looks_like_challenge(page):
                 return {"status": "NEEDS_HUMAN", "reason": "security_challenge"}
 
-            body = _norm(page.locator("body").inner_text(timeout=5000))
-            success_phrases = (
-                "отклик отправлен", "отклик успешно отправлен", "спасибо за отклик",
-                "ваш отклик отправлен", "отклик оставлен",
-            )
-            if any(x in body for x in success_phrases):
+            body = page.locator("body").inner_text(timeout=5000) or ""
+            if _remote_job_submission_confirmed(before_submit, body):
                 return {"status": "SUBMITTED", "reason": "browser_remote_job_sent"}
             # Diagnose the public form without claiming a successful submission.
             # Do not retry an ambiguous send: it could create a duplicate application.

@@ -33,6 +33,33 @@ from stage_result import make_stage_result
 
 DEFAULT_RESUME_TEXT = ""  # Never invent skills or project history when no verified resume is configured.
 
+VALID_DISPATCH_STATUSES = {
+    "SUBMITTED", "SKIPPED", "NEEDS_HUMAN", "NEEDS_CONFIRMATION", "SHORTLISTED", "FAILED",
+}
+CONFIRMED_SUBMISSION_REASONS = {
+    "email_sent",
+    "browser_hh_sent",
+    "browser_remote_job_sent",
+    "external_form_confirmed",
+    "freelancehunt_api_bid",
+}
+
+
+def _validate_dispatch_result(result):
+    """Fail closed before persisting a delivery adapter's status in the queue."""
+    if not isinstance(result, dict):
+        return {"status": "FAILED", "reason": "invalid_dispatch_result"}
+    status = str(result.get("status") or "").strip().upper()
+    reason = str(result.get("reason") or "").strip()
+    if status not in VALID_DISPATCH_STATUSES:
+        return {"status": "NEEDS_CONFIRMATION", "reason": "unknown_dispatch_status"}
+    if not reason:
+        return {"status": "NEEDS_CONFIRMATION", "reason": "dispatch_reason_missing"}
+    if status == "SUBMITTED" and reason not in CONFIRMED_SUBMISSION_REASONS:
+        return {"status": "NEEDS_CONFIRMATION", "reason": "submission_confirmation_unrecognized"}
+    return {**result, "status": status, "reason": reason[:160]}
+
+
 
 def load_resume_text():
     # RESUME_TEXT is the explicit inline-text setting. RESUME is a backwards-
@@ -754,7 +781,7 @@ def run(force_dry_run=False):
         try:
             set_state(lid, "SHORTLISTED")
             proposal = make_proposal(lead)
-            result = dispatch(lead, proposal)
+            result = _validate_dispatch_result(dispatch(lead, proposal))
             state = result["status"]
             if browser_scope:
                 streak = (browser_challenge_streak.get(browser_scope, 0) + 1
