@@ -12,6 +12,7 @@ from application_schedule import application_time_allowed
 from application_approval import live_applications_approved
 from browser_runtime import BrowserRuntimeError, launch_browser
 
+from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import sync_playwright
 
@@ -29,6 +30,33 @@ def _is_allowed_vacancy_url(raw_url, hosts):
                 and parsed.path.startswith("/vacancy/"))
     except (TypeError, ValueError):
         return False
+
+
+def _navigation_allowed(raw_url, original_host, hosts):
+    """Allow top-level navigation only to the exact original HTTPS host."""
+    try:
+        parsed = urlsplit(str(raw_url or ""))
+        host = (parsed.hostname or "").lower()
+        return (parsed.scheme.lower() == "https" and host == str(original_host or "").lower()
+                and host in hosts and parsed.username is None and parsed.password is None
+                and parsed.port in (None, 443))
+    except (TypeError, ValueError):
+        return False
+
+
+def _install_navigation_guard(page, original_host, hosts):
+    """Block cross-host redirects and scripted top-level navigations before they load."""
+    def guard_navigation(route):
+        request = route.request
+        if request.is_navigation_request() and not _navigation_allowed(
+            request.url, original_host, hosts
+        ):
+            route.abort("blockedbyclient")
+        else:
+            route.continue_()
+    page.route("**/*", guard_navigation)
+
+
 RESUME_TITLES = {
     "frontend": "Frontend-разработчик (React)",
     "layout": "Верстальщик html/css",
@@ -358,6 +386,8 @@ def apply_hh(lead: Dict, proposal: str, storage_state=None) -> Dict[str, str]:
             browser = launch_browser(p)
             context = browser.new_context(storage_state=state, locale="ru-RU")
             page = context.new_page()
+            original_host = urlsplit(vacancy_url).hostname
+            _install_navigation_guard(page, original_host, HH_HOSTS)
             page.goto(vacancy_url, wait_until="domcontentloaded", timeout=45000)
             page.wait_for_timeout(1200)
 
@@ -441,8 +471,12 @@ def apply_hh(lead: Dict, proposal: str, storage_state=None) -> Dict[str, str]:
 
         except BrowserRuntimeError as exc:
             return {"status": "FAILED", "reason": str(exc)}
-        except PlaywrightTimeoutError:
-            return {"status": "FAILED", "reason": "browser_timeout"}
+        except PlaywrightError as exc:
+            if "ERR_BLOCKED_BY_CLIENT" in str(exc):
+                return {"status": "NEEDS_CONFIRMATION", "reason": "cross_host_navigation_blocked"}
+            if isinstance(exc, PlaywrightTimeoutError):
+                return {"status": "FAILED", "reason": "browser_timeout"}
+            return {"status": "FAILED", "reason": "browser_navigation_failed"}
         finally:
             if context is not None:
                 _persist_storage_state(context)
@@ -509,6 +543,8 @@ def apply_remote_job(lead: Dict, proposal: str) -> Dict[str, str]:
         try:
             browser = launch_browser(p)
             page = browser.new_page(locale="ru-RU")
+            original_host = urlsplit(raw_url).hostname
+            _install_navigation_guard(page, original_host, REMOTE_JOB_HOSTS)
             page.goto(raw_url, wait_until="domcontentloaded", timeout=45000)
             page.wait_for_timeout(900)
             if _looks_like_challenge(page):
