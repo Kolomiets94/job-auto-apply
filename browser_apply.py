@@ -6,6 +6,7 @@ import io
 import json
 import os
 import re
+from urllib.parse import urlsplit
 from typing import Dict
 from application_schedule import application_time_allowed
 from application_approval import live_applications_approved
@@ -15,6 +16,19 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import sync_playwright
 
 HH_HOSTS = ("hh.ru", "www.hh.ru")
+REMOTE_JOB_HOSTS = ("remote-job.ru", "www.remote-job.ru")
+
+
+def _is_allowed_vacancy_url(raw_url, hosts):
+    """Require an exact HTTPS host and a vacancy path before browser navigation."""
+    try:
+        parsed = urlsplit(str(raw_url or ""))
+        return (parsed.scheme.lower() == "https" and parsed.hostname is not None
+                and parsed.hostname.lower() in hosts and parsed.username is None
+                and parsed.password is None and parsed.port in (None, 443)
+                and parsed.path.startswith("/vacancy/"))
+    except (TypeError, ValueError):
+        return False
 RESUME_TITLES = {
     "frontend": "Frontend-разработчик (React)",
     "layout": "Верстальщик html/css",
@@ -325,7 +339,7 @@ def apply_hh(lead: Dict, proposal: str, storage_state=None) -> Dict[str, str]:
     raw_url = str(lead.get("url") or "")
     if not raw_url:
         return {"status": "SKIPPED", "reason": "missing_url"}
-    if not any(host in raw_url for host in HH_HOSTS):
+    if not _is_allowed_vacancy_url(raw_url, HH_HOSTS):
         return {"status": "SKIPPED", "reason": "unsupported_browser_source"}
     if not _enabled():
         return {"status": "SHORTLISTED", "reason": "browser_apply_disabled"}
@@ -477,7 +491,7 @@ def _remote_job_validation_errors(page):
 def apply_remote_job(lead: Dict, proposal: str) -> Dict[str, str]:
     """Submit Remote-job.ru's public response form, failing closed on missing identity or confirmation."""
     raw_url = str(lead.get("url") or "")
-    if "remote-job.ru/vacancy/" not in raw_url:
+    if not _is_allowed_vacancy_url(raw_url, REMOTE_JOB_HOSTS):
         return {"status": "SKIPPED", "reason": "unsupported_browser_source"}
     if not _enabled():
         return {"status": "SHORTLISTED", "reason": "browser_apply_disabled"}
