@@ -191,6 +191,7 @@ def test_two_challenges_pause_browser_but_allow_email(monkeypatch):
          patch.object(worker, "set_state"), \
          patch.object(worker, "send_message", return_value={"status": "SENT"}), \
          patch.object(worker, "should_notify", return_value=False), \
+         patch.object(worker, "claim_for_application", return_value=True), \
          patch.object(worker, "dispatch", side_effect=[
              {"status": "NEEDS_HUMAN", "reason": "remote_job_turnstile_required"},
              {"status": "NEEDS_HUMAN", "reason": "remote_job_turnstile_required"},
@@ -227,6 +228,7 @@ def test_draft_run_prepares_letter_without_dispatch_or_state_change(monkeypatch)
          patch.object(worker, "was_submitted", return_value=False), \
          patch.object(worker, "submitted_today", return_value=0), \
          patch.object(worker, "set_state") as set_state, \
+         patch.object(worker, "claim_for_application", return_value=True), \
          patch.object(worker, "dispatch") as dispatch, \
          patch.object(worker, "send_notification", return_value={"status": "SENT"}) as alert, \
          patch.object(worker, "send_message", return_value={"status": "SENT"}) as send_message:
@@ -272,6 +274,7 @@ def test_live_dispatch_requires_explicit_global_approval(monkeypatch):
          patch.object(worker, "was_submitted", return_value=False), \
          patch.object(worker, "submitted_today", return_value=0), \
          patch.object(worker, "set_state"), \
+         patch.object(worker, "claim_for_application", return_value=True), \
          patch.object(worker, "dispatch") as dispatch, \
          patch.object(worker, "send_message", return_value={"status": "SENT"}):
         report = worker.run()
@@ -304,6 +307,7 @@ def test_total_hourly_cap_counts_across_job_and_freelance(monkeypatch):
          patch.object(worker, "was_submitted", return_value=False), \
          patch.object(worker, "submitted_today", return_value=0), \
          patch.object(worker, "set_state"), \
+         patch.object(worker, "claim_for_application", return_value=True), \
          patch.object(worker, "dispatch", return_value={"status": "SUBMITTED", "reason": "email_sent"}) as dispatch, \
          patch.object(worker, "send_message", return_value={"status": "SENT"}):
         report = worker.run()

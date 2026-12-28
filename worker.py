@@ -22,7 +22,7 @@ from browseract_review import review_with_browseract
 from browseract_discovery import discover_with_browseract
 from application_dispatcher import dispatch
 from application_approval import live_applications_approved
-from queue_store import enqueue, enqueue_many, set_state, submitted_today, submitted_this_week, was_submitted, queued_leads, save_outreach_drafts, list_outreach, build_outcome_feedback_report
+from queue_store import enqueue, enqueue_many, set_state, claim_for_application, submitted_today, submitted_this_week, was_submitted, queued_leads, save_outreach_drafts, list_outreach, build_outcome_feedback_report
 from notification_rules import format_notification, should_notify
 from telegram_notifier import send_message, send_notification
 from publication_filter import is_new_publication
@@ -778,9 +778,19 @@ def run(force_dry_run=False):
                             "proposal": proposal})
             continue
 
+        claimed = False
         try:
-            set_state(lid, "SHORTLISTED")
             proposal = make_proposal(lead)
+            if not claim_for_application(lid):
+                stats["duplicate_skipped"] += 1
+                results.append({
+                    "id": lid, "title": lead.get("title"),
+                    "source": lead.get("source"), "url": lead.get("url"),
+                    "status": "SKIPPED",
+                    "reason": "application_in_progress_or_requires_review",
+                })
+                continue
+            claimed = True
             result = _validate_dispatch_result(dispatch(lead, proposal))
             state = result["status"]
             if browser_scope:
@@ -828,15 +838,20 @@ def run(force_dry_run=False):
         except Exception as exc:
             print(f"[dispatch-error] {lead.get('source')} {lead.get('url')}: {exc!r}", flush=True)
             traceback.print_exc()
-            set_state(lid, "FAILED")
-            stats["failed"] += 1
+            failure_state = "NEEDS_CONFIRMATION" if claimed else "FAILED"
+            set_state(lid, failure_state)
+            if failure_state == "NEEDS_CONFIRMATION":
+                stats["needs_confirmation"] += 1
+            else:
+                stats["failed"] += 1
             results.append({
                 "id": lid,
                 "title": lead.get("title"),
-                "status": "FAILED",
+                "status": failure_state,
                 "source": lead.get("source"),
                 "url": lead.get("url"),
-                "reason": f"{type(exc).__name__}: {str(exc)[:120]}",
+                "reason": ("dispatch_exception_requires_manual_review: " if claimed else "")
+                          + f"{type(exc).__name__}: {str(exc)[:120]}",
             })
 
     # Report actual submission capability separately from discovered listings.

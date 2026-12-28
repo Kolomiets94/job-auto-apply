@@ -58,6 +58,7 @@ def test_submitted_result_increments_daily_total(monkeypatch):
          patch.object(worker, "was_submitted", return_value=False), \
          patch.object(worker, "submitted_today", side_effect=[2, 0]), \
          patch.object(worker, "set_state"), \
+         patch.object(worker, "claim_for_application", return_value=True), \
          patch.object(worker, "dispatch", return_value={"status": "SUBMITTED", "reason": "browser_hh_sent"}):
         result = worker.run()
 
