@@ -4,6 +4,24 @@ import worker
 
 
 
+def test_salary_review_is_persisted_as_needs_human():
+    lead = {
+        "source": "hh",
+        "title": "Junior React Developer",
+        "url": "https://hh.ru/vacancy/123",
+        "salary_review_required": True,
+    }
+    with patch.object(worker, "enqueue", return_value="salary-lead-1") as enqueue, \\
+         patch.object(worker, "set_state") as set_state:
+        result = worker._hold_for_salary_review(lead)
+
+    enqueue.assert_called_once_with(lead)
+    set_state.assert_called_once_with("salary-lead-1", "NEEDS_HUMAN")
+    assert result["id"] == "salary-lead-1"
+    assert result["status"] == "NEEDS_HUMAN"
+    assert result["reason"] == "salary requires manual review"
+
+
 def test_resume_env_accepts_multiline_inline_text(monkeypatch):
     resume = ("Frontend developer\n" + "React TypeScript HTML CSS " * 20)
     monkeypatch.setenv("RESUME", resume)
