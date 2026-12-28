@@ -69,3 +69,11 @@ def test_direct_email_sender_requires_global_approval(monkeypatch):
         result = _send_email({"apply_email": "jobs@example.org", "title": "Junior React"}, "Hello")
     assert result == {"status": "SKIPPED", "reason": "auto_apply_not_approved"}
     smtp.assert_not_called()
+
+
+def test_malformed_apply_url_does_not_crash_email_dispatch(monkeypatch):
+    from application_dispatcher import _send_email
+    monkeypatch.setenv("AUTO_APPLY_APPROVED", "1")
+    monkeypatch.setenv("AUTO_SEND_EMAIL", "1")
+    result = _send_email({"apply_url": "https://[invalid/apply"}, "Hello")
+    assert result is None
