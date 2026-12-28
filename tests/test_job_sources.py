@@ -19,7 +19,8 @@ def test_trudvsem_preserves_vacancy_contact_and_remote_requirement():
     assert 'стажер frontend' in queries
     assert 'стажер тестировщик' in queries
     assert all('удалённая работа' in lead['description'] for lead in leads)
-    assert all(l['apply_email'] == 'jobs@example.com' for l in leads)
+    assert all(l['apply_email'] is None for l in leads)
+    assert all(l['contact_email'] == 'jobs@example.com' for l in leads)
     assert 'React TypeScript' in leads[0]['description']
 
 
