@@ -11,7 +11,7 @@ def test_salary_review_is_persisted_as_needs_human():
         "url": "https://hh.ru/vacancy/123",
         "salary_review_required": True,
     }
-    with patch.object(worker, "enqueue", return_value="salary-lead-1") as enqueue, \\
+    with patch.object(worker, "enqueue", return_value="salary-lead-1") as enqueue, \
          patch.object(worker, "set_state") as set_state:
         result = worker._hold_for_salary_review(lead)
 
