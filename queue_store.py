@@ -180,13 +180,13 @@ def get_state(lid):
 
 
 def claim_for_application(lid):
-    """Atomically claim a lead; never reclaim sent, ambiguous, or in-flight applications."""
+    """Atomically claim a lead; never reclaim sent, ambiguous, human-held, or in-flight applications."""
     now = datetime.now(timezone.utc).isoformat()
     with _db() as c:
         result = c.execute(
             """UPDATE leads SET state='APPLYING',updated_at=?
                WHERE id=? AND state NOT IN
-               ('APPLYING','NEEDS_CONFIRMATION','SUBMITTED','REPLIED','WON')""",
+               ('APPLYING','NEEDS_CONFIRMATION','NEEDS_HUMAN','SUBMITTED','REPLIED','WON')""",
             (now, lid),
         )
         return result.rowcount == 1
