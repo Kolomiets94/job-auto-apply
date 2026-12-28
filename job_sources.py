@@ -167,10 +167,11 @@ def trudvsem():
             url = v.get('vac_url')
             if not url:
                 continue
+            contact_email = next((c.get('contact_value') for c in v.get('contact_list', [])
+                                  if c.get('contact_type') == 'Эл. почта'), None)
             out.append(job('trudvsem', v.get('job-name'), url, desc,
                            company=(v.get('company') or {}).get('name'), language='ru',
-                           apply_email=next((c.get('contact_value') for c in v.get('contact_list', [])
-                                             if c.get('contact_type') == 'Эл. почта'), None),
+                           contact_email=contact_email,
                            salary={'from': v.get('salary_min'), 'to': v.get('salary_max'), 'currency': 'RUB'}))
     return out
 
