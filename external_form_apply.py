@@ -13,13 +13,33 @@ from browser_runtime import BrowserRuntimeError, launch_browser
 
 
 def allowed_host(url):
-    host = (urlsplit(url).hostname or "").lower()
+    """Return whether URL is a public HTTPS application host on the allowlist."""
+    try:
+        parts = urlsplit(str(url or ""))
+        host = (parts.hostname or "").lower()
+        port = parts.port
+    except (TypeError, ValueError):
+        return False
+
     allowed = {h.strip().lower() for h in os.getenv("EXTERNAL_APPLY_HOSTS", "").split(",") if h.strip()}
     allowed.update({"jobs.lever.co", "boards.greenhouse.io", "job-boards.greenhouse.io",
                     "apply.workable.com", "jobs.ashbyhq.com", "careers.smartrecruiters.com"})
-    parts = urlsplit(url)
-    return (parts.scheme == "https" and host in allowed and not parts.username
-            and not parts.password and parts.port in (None, 443))
+    return (parts.scheme.lower() == "https" and host in allowed and not parts.username
+            and not parts.password and port in (None, 443))
+
+
+def _navigation_allowed(url, original_host):
+    """Keep top-level browser navigations on the exact approved ATS host.
+
+    ATS pages may load third-party static assets, but a redirect or scripted
+    navigation to another host must be stopped before the browser visits it.
+    """
+    try:
+        parts = urlsplit(str(url or ""))
+        host = (parts.hostname or "").lower()
+    except (TypeError, ValueError):
+        return False
+    return host == str(original_host or "").lower() and allowed_host(url)
 
 
 def apply_external(lead, proposal):
@@ -43,13 +63,26 @@ def apply_external(lead, proposal):
     if engine != "playwright":
         return {"status": "NEEDS_CONFIRMATION", "reason": "unsupported_external_browser_engine"}
 
+    original_host = urlsplit(url).hostname
     with sync_playwright() as playwright:
         browser = None
         try:
             browser = launch_browser(playwright)
             page = browser.new_page(locale="ru-RU")
+
+            # Install the guard before the first navigation so an HTTP redirect,
+            # meta refresh, or scripted top-level navigation cannot visit an
+            # unapproved host before we inspect page.url.
+            def guard_navigation(route):
+                request = route.request
+                if request.is_navigation_request() and not _navigation_allowed(request.url, original_host):
+                    route.abort("blockedbyclient")
+                else:
+                    route.continue_()
+
+            page.route("**/*", guard_navigation)
             page.goto(url, wait_until="domcontentloaded", timeout=45000)
-            if page.url.split("/")[2].lower() != urlsplit(url).hostname.lower():
+            if not _navigation_allowed(page.url, original_host):
                 return {"status": "NEEDS_CONFIRMATION", "reason": "external_redirect", "apply_url": page.url}
             body = (page.locator("body").inner_text(timeout=5000) or "").lower()
             if any(term in body for term in ("captcha", "turnstile", "verify you are human", "проверка безопасности")):
@@ -138,4 +171,3 @@ def apply_external(lead, proposal):
         finally:
             if browser is not None:
                 browser.close()
-

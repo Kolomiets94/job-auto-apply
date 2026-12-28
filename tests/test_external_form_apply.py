@@ -15,6 +15,29 @@ def test_external_host_requires_exact_https_allowlist(monkeypatch):
     assert not external_form_apply.allowed_host("https://jobs.example.org.evil.test/apply")
 
 
+def test_external_host_rejects_malformed_ports_and_credentials(monkeypatch):
+    monkeypatch.setenv("EXTERNAL_APPLY_HOSTS", "jobs.example.org")
+    assert not external_form_apply.allowed_host("https://jobs.example.org:bad/apply")
+    assert not external_form_apply.allowed_host("https://user:pass@jobs.example.org/apply")
+    assert not external_form_apply.allowed_host("https://jobs.example.org:444/apply")
+
+
+def test_navigation_guard_stays_on_exact_original_ats_host(monkeypatch):
+    monkeypatch.setenv("EXTERNAL_APPLY_HOSTS", "jobs.example.org,boards.greenhouse.io")
+    assert external_form_apply._navigation_allowed(
+        "https://jobs.example.org/apply/123", "jobs.example.org"
+    )
+    assert not external_form_apply._navigation_allowed(
+        "https://boards.greenhouse.io/apply/123", "jobs.example.org"
+    )
+    assert not external_form_apply._navigation_allowed(
+        "https://example.org/redirect", "jobs.example.org"
+    )
+    assert not external_form_apply._navigation_allowed(
+        "http://jobs.example.org/apply/123", "jobs.example.org"
+    )
+
+
 def test_external_browser_disabled(monkeypatch):
     monkeypatch.setenv("EXTERNAL_APPLY_HOSTS", "jobs.example.org")
     monkeypatch.delenv("AUTO_BROWSER_APPLY", raising=False)
