@@ -241,3 +241,43 @@ def test_startup_diagnostic_does_not_use_bootstrap_cookie_environment(monkeypatc
     monkeypatch.setenv("HH_STORAGE_STATE_JSON", '{"cookies":[{"name":"sid","value":"unsafe"}]}')
     with patch("browser_session_store.load_browser_session", return_value=None):
         assert app._hh_session_state_available() is False
+
+
+
+def test_browser_adapter_urls_require_exact_https_hosts():
+    allowed = [
+        ("https://hh.ru/vacancy/123", browser_apply.HH_HOSTS),
+        ("https://www.hh.ru/vacancy/123", browser_apply.HH_HOSTS),
+        ("https://remote-job.ru/vacancy/show/123/test", browser_apply.REMOTE_JOB_HOSTS),
+        ("https://www.remote-job.ru/vacancy/show/123/test", browser_apply.REMOTE_JOB_HOSTS),
+    ]
+    for url, hosts in allowed:
+        assert browser_apply._is_allowed_vacancy_url(url, hosts)
+
+    rejected = [
+        "http://hh.ru/vacancy/123",
+        "https://hh.ru.evil.example/vacancy/123",
+        "https://evilhh.ru/vacancy/123",
+        "https://user:pass@hh.ru/vacancy/123",
+        "https://hh.ru:8443/vacancy/123",
+        "https://remote-job.ru.evil.example/vacancy/show/123/test",
+        "https://remote-job.ru/jobs/123",
+        "not a url",
+    ]
+    for url in rejected:
+        assert not browser_apply._is_allowed_vacancy_url(url, browser_apply.HH_HOSTS)
+        assert not browser_apply._is_allowed_vacancy_url(url, browser_apply.REMOTE_JOB_HOSTS)
+
+
+def test_hh_spoofed_host_is_rejected_before_browser_setup(monkeypatch):
+    monkeypatch.setenv("AUTO_BROWSER_APPLY", "1")
+    result = browser_apply.apply_hh({"url": "https://hh.ru.evil.example/vacancy/123"}, "hello")
+    assert result == {"status": "SKIPPED", "reason": "unsupported_browser_source"}
+
+
+def test_remote_job_spoofed_host_is_rejected_before_browser_setup(monkeypatch):
+    monkeypatch.setenv("AUTO_BROWSER_APPLY", "1")
+    result = browser_apply.apply_remote_job(
+        {"url": "https://remote-job.ru.evil.example/vacancy/show/123/test"}, "hello"
+    )
+    assert result == {"status": "SKIPPED", "reason": "unsupported_browser_source"}
