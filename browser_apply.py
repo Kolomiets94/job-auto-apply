@@ -301,7 +301,19 @@ def _find_letter_area(page):
     return None
 
 
-def _verify_response_sent(page, vacancy_url):
+def _hh_response_confirmation_text(body, allow_already_applied=False):
+    """Distinguish a newly confirmed response from an older application."""
+    text = _norm(body)
+    submitted_phrases = (
+        "вы откликнулись", "резюме доставлено", "отклик доставлен",
+        "отклик успешно отправлен",
+    )
+    if any(phrase in text for phrase in submitted_phrases):
+        return True
+    return bool(allow_already_applied and "вы уже откликались" in text)
+
+
+def _verify_response_sent(page, vacancy_url, allow_already_applied=True):
     try:
         page.goto(vacancy_url, wait_until="domcontentloaded", timeout=30000)
         page.wait_for_timeout(1200)
@@ -310,12 +322,10 @@ def _verify_response_sent(page, vacancy_url):
     view = page.locator(
         '[data-qa="vacancy-response-link-view-topic"], [data-qa="vacancy-response-link-view"]'
     ).first
-    if _visible(view):
+    if allow_already_applied and _visible(view):
         return True
-    body = (page.locator("body").inner_text(timeout=5000) or "").lower()
-    return any(x in body for x in (
-        "вы откликнулись", "вы уже откликались", "резюме доставлено", "отклик доставлен",
-    ))
+    body = page.locator("body").inner_text(timeout=5000) or ""
+    return _hh_response_confirmation_text(body, allow_already_applied=allow_already_applied)
 
 
 def _hh_live_filter(page, lead):
@@ -435,7 +445,7 @@ def apply_hh(lead: Dict, proposal: str, storage_state=None) -> Dict[str, str]:
             if _looks_like_challenge(page):
                 return {"status": "NEEDS_HUMAN", "reason": "security_challenge"}
 
-            if _verify_response_sent(page, vacancy_url):
+            if _verify_response_sent(page, vacancy_url, allow_already_applied=False):
                 return {"status": "SUBMITTED", "reason": "browser_hh_sent"}
             return {"status": "NEEDS_CONFIRMATION", "reason": "submission_not_confirmed"}
 
