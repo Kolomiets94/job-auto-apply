@@ -398,3 +398,29 @@ def test_build_rejection_reason_summary_aggregates_roles_and_limits_output():
 
 def test_build_rejection_reason_summary_handles_empty_diagnostics():
     assert worker.build_rejection_reason_summary({}) == []
+
+
+def test_dispatch_result_validation_rejects_unknown_status_and_unverified_submission():
+    assert worker._validate_dispatch_result({"status": "SUCCESS", "reason": "clicked"}) == {
+        "status": "NEEDS_CONFIRMATION", "reason": "unknown_dispatch_status"
+    }
+    assert worker._validate_dispatch_result({"status": "SUBMITTED", "reason": "button_clicked"}) == {
+        "status": "NEEDS_CONFIRMATION", "reason": "submission_confirmation_unrecognized"
+    }
+    assert worker._validate_dispatch_result({"status": "SUBMITTED"}) == {
+        "status": "NEEDS_CONFIRMATION", "reason": "dispatch_reason_missing"
+    }
+
+
+def test_dispatch_result_validation_accepts_known_confirmed_channels():
+    for reason in worker.CONFIRMED_SUBMISSION_REASONS:
+        result = worker._validate_dispatch_result({"status": "submitted", "reason": reason, "id": "x"})
+        assert result["status"] == "SUBMITTED"
+        assert result["reason"] == reason
+        assert result["id"] == "x"
+
+
+def test_dispatch_result_validation_rejects_non_mapping_result():
+    assert worker._validate_dispatch_result(None) == {
+        "status": "FAILED", "reason": "invalid_dispatch_result"
+    }
