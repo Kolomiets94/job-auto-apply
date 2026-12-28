@@ -179,6 +179,19 @@ def get_state(lid):
     return row[0] if row else None
 
 
+def claim_for_application(lid):
+    """Atomically claim a lead; never reclaim sent, ambiguous, or in-flight applications."""
+    now = datetime.now(timezone.utc).isoformat()
+    with _db() as c:
+        result = c.execute(
+            """UPDATE leads SET state='APPLYING',updated_at=?
+               WHERE id=? AND state NOT IN
+               ('APPLYING','NEEDS_CONFIRMATION','SUBMITTED','REPLIED','WON')""",
+            (now, lid),
+        )
+        return result.rowcount == 1
+
+
 def was_submitted(lid):
     sent_states = ("SUBMITTED", "REPLIED", "WON")
     with _db() as c:
