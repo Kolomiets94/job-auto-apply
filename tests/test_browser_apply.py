@@ -281,3 +281,14 @@ def test_remote_job_spoofed_host_is_rejected_before_browser_setup(monkeypatch):
         {"url": "https://remote-job.ru.evil.example/vacancy/show/123/test"}, "hello"
     )
     assert result == {"status": "SKIPPED", "reason": "unsupported_browser_source"}
+
+
+def test_remote_job_success_requires_a_new_confirmation_notice():
+    before = "Вакансия. Отклик отправлен."
+    assert not browser_apply._remote_job_submission_confirmed(before, before)
+    assert browser_apply._remote_job_submission_confirmed(
+        "Форма отклика", "Форма отправлена. Спасибо за отклик."
+    )
+    assert not browser_apply._remote_job_submission_confirmed(
+        "Форма отклика", "Не удалось отправить отклик."
+    )
