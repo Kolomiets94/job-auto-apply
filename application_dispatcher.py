@@ -22,8 +22,16 @@ def _send_email(lead, proposal):
         return {"status": "SKIPPED", "reason": "auto_apply_not_approved"}
     email = lead.get("apply_email")
     apply_url = str(lead.get("apply_url") or "")
-    if not email and urlsplit(apply_url).scheme == "mailto":
-        email = unquote(urlsplit(apply_url).path)
+    if not email and apply_url:
+        try:
+            parsed_apply_url = urlsplit(apply_url)
+        except ValueError:
+            # Malformed URLs (for example, an unmatched IPv6 bracket) are
+            # not application email addresses; let normal fallback handling
+            # report that the delivery channel needs review.
+            parsed_apply_url = None
+        if parsed_apply_url is not None and parsed_apply_url.scheme.lower() == "mailto":
+            email = unquote(parsed_apply_url.path)
     if not email:
         return None
 
