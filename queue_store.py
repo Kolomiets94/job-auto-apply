@@ -446,7 +446,7 @@ def save_scheduled_run_result(task_id, report):
         "freelance_found", "freelance_ranked", "freelance_held_back",
         "frontend_found", "layout_found", "qa_found", "source_counts",
         "eligibility_diagnostics", "job_source_diagnostics",
-        "freelance_source_diagnostics", "found", "raw_found", "fresh_unique",
+        "freelance_source_diagnostics", "source_collection_diagnostics", "found", "raw_found", "fresh_unique",
         "unique_checked", "fresh_found", "backlog_rechecked",
         "descriptions_enriched", "unavailable_skipped", "ranked",
         "jobs_ranked", "primary_ranked", "submitted", "drafted",
